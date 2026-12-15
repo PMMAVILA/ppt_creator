@@ -116,3 +116,7 @@ button.grande { font-size: 17px; padding: 14px 28px; }
 .coach .pitch .msg { color: var(--gris); font-style: italic; }
 .coach .eb { margin: 6px 0; } .coach .eb ul { margin: 2px 0 0; padding-left: 18px; }
 .coach .eb.ETHOS > b { color: #2e6da4; } .coach .eb.PATHOS > b { color: #b8456b; } .coach .eb.LOGOS > b { color: #007640; } .coach .eb.PROPUESTA > b { color: #7a5208; }
+.drops-opp { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 800px) { .drops-opp { grid-template-columns: 1fr; } }
+.drop.opp { padding: 18px 12px; }
+.drop.opp p { margin: 4px 0; }

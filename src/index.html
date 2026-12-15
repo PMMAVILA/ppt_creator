@@ -32,12 +32,19 @@
   <!-- ============ 1. CARGAR ============ -->
   <section class="tab on" id="tab-cargar">
     <div class="card">
-      <h2>Arrastra aquí los reportes de la semana</h2>
-      <p class="ayuda">Puedes soltar todos los archivos juntos. La herramienta reconoce sola cada reporte: operación mensual y diaria (Premium / Full Claro), rellamadas y oportunidades CT. Los datos quedan guardados en este navegador y se van acumulando como histórico; no se envían a ningún lado.</p>
+      <h2>1. Reportes de operación y rellamadas</h2>
+      <p class="ayuda">Suelta juntos los reportes de operación mensual y diaria (Premium / Full Claro) y de rellamadas: la herramienta reconoce sola cada uno. Los datos quedan guardados en este equipo y se acumulan como histórico; no se envían a ningún lado.</p>
       <div class="drop" id="drop">
         <p><b>Suelta aquí los archivos .xlsx</b> o haz clic para buscarlos</p>
-        <p class="muted">data (xx).xlsx · OPORTUNIDADES_FC_PREMIUM_MDY_….xlsx</p>
+        <p class="muted">data (xx).xlsx</p>
         <input type="file" id="archivos" multiple accept=".xlsx,.xls,.csv" style="display:none">
+      </div>
+      <h2 style="margin-top:22px">2. Reportes de oportunidades</h2>
+      <p class="ayuda">Los tres reportes tienen el mismo formato (y a veces el mismo nombre), por eso cada uno va en <b>su propio recuadro</b>: el tipo lo define el recuadro donde lo sueltas.</p>
+      <div class="drops-opp">
+        <div class="drop opp" data-oferta="ct"><p><b>Oportunidades CT</b></p><p class="muted">Suelta o haz clic</p><input type="file" multiple accept=".xlsx,.xls" style="display:none"></div>
+        <div class="drop opp" data-oferta="rep"><p><b>Oportunidades Repetidor</b></p><p class="muted">Suelta o haz clic</p><input type="file" multiple accept=".xlsx,.xls" style="display:none"></div>
+        <div class="drop opp" data-oferta="docsis"><p><b>Oportunidades Docsis</b></p><p class="muted">Suelta o haz clic</p><input type="file" multiple accept=".xlsx,.xls" style="display:none"></div>
       </div>
       <div id="resultadoCarga" style="margin-top:14px"></div>
     </div>

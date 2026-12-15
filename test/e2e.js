@@ -2,7 +2,10 @@
 const { chromium } = require('playwright');
 const path = require('path');
 (async () => {
-  const out = process.argv[2]; const files = process.argv.slice(3);
+  // Los reportes de oportunidades se pasan con prefijo: ct:archivo.xlsx, rep:archivo.xlsx, docsis:archivo.xlsx
+  const out = process.argv[2]; const args = process.argv.slice(3);
+  const files = args.filter((a) => !/^(ct|rep|docsis):/.test(a));
+  const opp = args.filter((a) => /^(ct|rep|docsis):/.test(a)).map((a) => a.split(/:(.+)/));
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1360, height: 900 } });
   await ctx.route(/^https?:/, (r) => { console.log('BLOQUEADO (red):', r.request().url()); r.abort(); });
@@ -14,6 +17,11 @@ const path = require('path');
   await page.setInputFiles('#archivos', files);
   await page.waitForSelector('#resultadoCarga table');
   console.log((await page.innerText('#resultadoCarga')).trim());
+  for (const [of, f] of opp) {
+    await page.setInputFiles(`.drop.opp[data-oferta=${of}] input`, f);
+    await page.waitForFunction((n) => document.querySelector('#resultadoCarga').innerText.includes(n), { ct: 'CT', rep: 'Repetidor', docsis: 'Docsis' }[of]);
+    console.log((await page.innerText('#resultadoCarga')).trim());
+  }
   await page.screenshot({ path: out + '/ui1.png', fullPage: true });
   // Manual: retención
   await page.click('[data-tab=manual]');

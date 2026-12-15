@@ -52,7 +52,8 @@ Mismo contenido, sin internet ni Claude; los datos no salen de tu computadora:
    | Operación mensual (Premium / Full Claro) | Columna `Periodo` + `NS` |
    | Operación diaria del mes en curso | Columna `Fecha` + `NS` |
    | Rellamadas (mes cerrado y mes en curso) | Columna `FECHA - Día` + `Rellamadas` |
-   | Oportunidades CT (`OPORTUNIDADES_FC_PREMIUM_MDY_…`) | Hoja `BASE` (detalle por interacción) |
+
+   Los reportes de **oportunidades** (CT, Repetidor y Docsis) tienen el mismo formato y a veces el mismo nombre, por eso cada uno se suelta en **su propio recuadro**: el tipo lo define el recuadro. Cada tipo genera su lámina de aprovechamiento, su lámina de detalle (asesores, franjas, motivos) y su fila en el Resumen Ejecutivo.
 
    La campaña y el periodo se leen de la nota **"Filtros aplicados"** al pie de cada reporte. Cada carga actualiza el histórico (los meses anteriores se conservan).
 2. **Registro manual** — lo que solo tú conoces:

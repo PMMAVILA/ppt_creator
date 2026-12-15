@@ -213,8 +213,10 @@
     const s = pptx.addSlide();
     cabecera(s, 'RESUMEN EJECUTIVO', `Estado de indicadores · ${U.mesNombre(mes)}`);
     const filas = [
-      ['ns', 'Nivel de Servicio'], ['tmg', 'TMG'], ['rell', '% Rellamada'], ['ct', 'Oportunidades aprovechadas'], ['ret', 'Tasa de retención'],
-    ];
+      ['ns', 'Nivel de Servicio'], ['tmg', 'TMG'], ['rell', '% Rellamada'],
+      ...MDY.TIPOS_OFERTA.map((t) => [t, MDY.OFERTAS[t].fila]),
+      ['ret', 'Tasa de retención'],
+    ].filter(([id]) => !MDY.OFERTAS[id] || ['premium', 'fullclaro'].some((c) => MDY.valorIndicador(estado, c, id, mes) != null));
     const hdr = (t, al = 'center') => ({ text: t, options: { bold: true, color: C.blanco, fill: { color: C.verde }, align: al } });
     const rows = [[hdr('Indicador', 'left'), hdr('Premium'), hdr('Estado'), hdr('Full Claro Black'), hdr('Estado')]];
     for (const [id, nombre] of filas) {
@@ -229,7 +231,7 @@
       }
       rows.push(r);
     }
-    s.addTable(rows, { x: 0.5, y: 1.4, w: 12.33, colW: [3.9, 2.1, 1.8, 2.13, 2.4], rowH: 0.43, fontFace: FONT, fontSize: 11, color: C.texto, border: { type: 'solid', pt: 0.75, color: C.borde }, valign: 'middle' });
+    s.addTable(rows, { x: 0.5, y: 1.25, w: 12.33, colW: [3.9, 2.1, 1.8, 2.13, 2.4], rowH: Math.min(0.43, 3.3 / rows.length), fontFace: FONT, fontSize: 11, color: C.texto, border: { type: 'solid', pt: 0.75, color: C.borde }, valign: 'middle' });
 
     const mejoro = (estado.manual.resumen[mes] && estado.manual.resumen[mes].mejoro) || mejorasAuto(estado, mes).join(' ');
     if (mejoro) {
@@ -247,8 +249,8 @@
   function mejorasAuto(estado, mes) {
     const out = [];
     const prev = U.mesAnterior(mes);
-    const nombres = { ns: 'NS', tmg: 'TMG', rell: 'Rellamada', ct: 'Aprovechamiento CT', ret: 'Retención' };
-    const mejor = { ns: 1, tmg: -1, rell: -1, ct: 1, ret: 1 };
+    const nombres = { ns: 'NS', tmg: 'TMG', rell: 'Rellamada', ct: 'Aprovechamiento CT', rep: 'Aprovechamiento Repetidor', docsis: 'Aprovechamiento Docsis', ret: 'Retención' };
+    const mejor = { ns: 1, tmg: -1, rell: -1, ct: 1, rep: 1, docsis: 1, ret: 1 };
     const cand = [];
     for (const camp of ['premium', 'fullclaro']) for (const id of Object.keys(nombres)) {
       const a = MDY.valorIndicador(estado, camp, id, mes), b = MDY.valorIndicador(estado, camp, id, prev);
@@ -298,17 +300,19 @@
         (p, sl, b) => graficoLinea(p, sl, b, ml(serie), serie.map((x) => x.pct), obj.rell, '% Rellamada', '0.0%', rangoPct(serie.map((x) => x.pct), obj.rell)),
         { etiquetas: sem, dibujar: (p, sl, b) => graficoLinea(p, sl, b, sem.map((x) => `${x.etiqueta} (${x.rango})`), sem.map((x) => x.pct), obj.rell, '% Rellamada semanal', '0.0%', rangoPct(sem.map((x) => x.pct), obj.rell)) },
         'Evolutivo de rellamada Mensual (%) VS Evolutivo Semanal (%)');
-    } else if (ind === 'ct') {
-      cabecera(s, K, 'Oportunidades aprovechadas (CT)');
-      const a = MDY.ctMes(estado, camp, mes);
+    } else if (MDY.OFERTAS[ind]) {
+      const OF = MDY.OFERTAS[ind];
+      cabecera(s, K, OF.titulo);
+      const a = MDY.ctMes(estado, camp, mes, ind);
       kpi(s, 0.5, 'APROVECHAMIENTO MENSUAL', a ? U.pct(a.c / a.g) : 's/d');
       kpi(s, 3.38, 'EFECTIVIDAD (APROV. / GENERADAS)', a ? `${a.c} / ${a.g}` : 's/d');
       if (a) {
         const dias = Object.keys(a.dias).sort();
         const sem = MDY.ctSemanas(a, mes);
-        leyenda(s, 2.02, 'Migraciones diarias (CT) Vs Aprovechamiento semanal (%)');
-        graficoBarras(pptx, s, { x: 0.5, y: 2.3, w: 5.5, h: 1.88 }, dias.map((d) => d.slice(8)), [{ nombre: 'CT aprovechadas', valores: dias.map((d) => a.dias[d].c) }], '0', [C.verde]);
-        graficoLinea(pptx, s, { x: 0.5, y: 4.26, w: 5.5, h: 1.86 }, sem.map((x) => `${x.etiqueta} (${x.rango})`), sem.map((x) => x.pct), obj.ct, '% Aprovechamiento', '0.0%', rangoPct(sem.map((x) => x.pct), obj.ct));
+        const ob = obj[ind] ?? obj.ct;
+        leyenda(s, 2.02, `${ind === 'ct' ? 'Migraciones diarias (CT)' : `${OF.unidad.charAt(0).toUpperCase() + OF.unidad.slice(1)} aprovechados por día`} Vs Aprovechamiento semanal (%)`);
+        graficoBarras(pptx, s, { x: 0.5, y: 2.3, w: 5.5, h: 1.88 }, dias.map((d) => d.slice(8)), [{ nombre: `${OF.nombre} aprovechadas`, valores: dias.map((d) => a.dias[d].c) }], '0', [C.verde]);
+        graficoLinea(pptx, s, { x: 0.5, y: 4.26, w: 5.5, h: 1.86 }, sem.map((x) => `${x.etiqueta} (${x.rango})`), sem.map((x) => x.pct), ob, '% Aprovechamiento', '0.0%', rangoPct(sem.map((x) => x.pct), ob));
       }
     } else if (ind === 'ret') {
       cabecera(s, K, 'Retención/Cancelación');
@@ -425,11 +429,11 @@
     pie(s, pieTxt);
   }
 
-  function laminaCTDetalle(pptx, estado, mes, camp, pieTxt) {
-    const a = MDY.ctMes(estado, camp, mes);
+  function laminaCTDetalle(pptx, estado, mes, camp, pieTxt, tipo = 'ct') {
+    const a = MDY.ctMes(estado, camp, mes, tipo);
     if (!a) return;
     const s = pptx.addSlide();
-    cabecera(s, MDY.CAMPANAS[camp].kicker, 'Oportunidades aprovechadas (CT) · Detalle');
+    cabecera(s, MDY.CAMPANAS[camp].kicker, `${MDY.OFERTAS[tipo].titulo} · Detalle`);
     const ases = MDY.ctAsesores(estado, a, 5);
     leyenda(s, 1.1, 'Aprovechamiento por asesor (mín. 5 oportunidades)', 0.5, 6.5);
     const sel = ases.length > 16 ? [...ases.slice(0, 8), null, ...ases.slice(-8)] : ases;
@@ -511,7 +515,7 @@
       laminaSeparador(pptx, assets, camp);
       for (const ind of MDY.INDICADORES) {
         if (ind.id === 'nsdiario') { if (MDY.textosLamina(estado, mes, camp, 'nsdiario').incluir) laminaNSDiario(pptx, estado, mes, camp, pieTxt); continue; }
-        if (ind.id === 'ctdet') { if (MDY.textosLamina(estado, mes, camp, 'ctdet').incluir) laminaCTDetalle(pptx, estado, mes, camp, pieTxt); continue; }
+        if (/det$/.test(ind.id) && ind.id !== 'nsdiario') { const t = ind.id.replace(/det$/, ''); if (MDY.textosLamina(estado, mes, camp, ind.id).incluir) laminaCTDetalle(pptx, estado, mes, camp, pieTxt, t); continue; }
         if (!tieneDatos(estado, mes, camp, ind.id)) continue;
         laminaIndicador(pptx, estado, mes, camp, ind.id, pieTxt);
       }
@@ -525,7 +529,7 @@
   function tieneDatos(estado, mes, camp, ind) {
     if (ind === 'ns' || ind === 'tmg') return !!MDY.opsMes(estado, camp, mes);
     if (ind === 'rell') return !!MDY.rellMes(estado, camp, mes);
-    if (ind === 'ct') return !!MDY.ctMes(estado, camp, mes);
+    if (MDY.OFERTAS[ind]) return !!MDY.ctMes(estado, camp, mes, ind);
     if (ind === 'ret') return MDY.retencionSerie(estado, camp, mes, 6).length > 0;
     if (ind === 'hc') { const h = estado.manual.headcount[camp]; return h.operadores != null || (h.eventos || []).length > 0; }
     return false;

@@ -58,6 +58,15 @@
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); procesarArchivos([...e.dataTransfer.files]); });
   inp.addEventListener('change', () => { procesarArchivos([...inp.files]); inp.value = ''; });
+  // Recuadros de oportunidades: el tipo (CT / Repetidor / Docsis) lo define el recuadro
+  document.querySelectorAll('.drop.opp').forEach((z) => {
+    const i = z.querySelector('input'), of = z.dataset.oferta;
+    z.addEventListener('click', (e) => { if (e.target !== i) i.click(); });
+    z.addEventListener('dragover', (e) => { e.preventDefault(); z.classList.add('over'); });
+    z.addEventListener('dragleave', () => z.classList.remove('over'));
+    z.addEventListener('drop', (e) => { e.preventDefault(); z.classList.remove('over'); procesarArchivos([...e.dataTransfer.files], of); });
+    i.addEventListener('change', () => { procesarArchivos([...i.files], of); i.value = ''; });
+  });
 
   function leerArchivo(f) {
     return new Promise((res, rej) => {
@@ -74,13 +83,19 @@
       fr.readAsArrayBuffer(f);
     });
   }
-  async function procesarArchivos(files) {
+  async function procesarArchivos(files, oferta) {
     const out = [];
     for (const f of files) {
       try {
         const r = MDY.interpretarLibro(await leerArchivo(f));
         if (r.tipo === 'desconocido') out.push({ f: f.name, ok: false, t: r.error });
-        else { MDY.incorporar(estado, r, f.name); out.push({ f: f.name, ok: true, t: r.resumen }); }
+        else if (r.tipo === 'oportunidades' && !oferta) out.push({ f: f.name, ok: false, t: 'Es un reporte de oportunidades: suéltalo en su recuadro (CT, Repetidor o Docsis).' });
+        else if (r.tipo !== 'oportunidades' && oferta) out.push({ f: f.name, ok: false, t: 'No es un reporte de oportunidades: suéltalo en el recuadro de operación y rellamadas.' });
+        else {
+          if (oferta) r.oferta = oferta;
+          MDY.incorporar(estado, r, f.name);
+          out.push({ f: f.name, ok: true, t: oferta ? `${MDY.OFERTAS[oferta].fila} · ${r.resumen.replace(/^Oportunidades · /, '')}` : r.resumen });
+        }
       } catch (e) { out.push({ f: f.name, ok: false, t: 'No se pudo leer: ' + e.message }); }
     }
     $('#resultadoCarga').innerHTML = `<table class="t"><tr><th>Archivo</th><th>Resultado</th></tr>${out.map((o) => `<tr><td>${esc(o.f)}</td><td class="${o.ok ? 'ok' : 'falta'}">${o.ok ? '✔ ' : '✖ '}${esc(o.t)}</td></tr>`).join('')}</table>`;
@@ -95,13 +110,13 @@
     const ult = (obj) => { const k = Object.keys(obj).sort(); return k.length ? k[k.length - 1] : null; };
     $('#estadoDatos').innerHTML = `<div class="estado-datos">${CAMPS.map((c) => {
       const d = estado.datos[c];
-      const um = ult(d.mensual), ud = ult(d.diario), ur = ult(d.rell), uc = ult(d.ct);
+      const um = ult(d.mensual), ud = ult(d.diario), ur = ult(d.rell);
       const li = (n, v) => `<div>${v ? '<span class="ok">✔</span>' : '<span class="falta">✖</span>'} ${n}: ${v ? esc(v) : '<span class="muted">sin datos</span>'}</div>`;
       return `<div class="chip"><b>${MDY.CAMPANAS[c].nombre}</b>
         ${li('Operación mensual', um && `hasta ${U.mesLabel(um)} (${Object.keys(d.mensual).length} meses)`)}
         ${li('Operación diaria', ud && `hasta ${U.ddmmyyyy(ud)}`)}
         ${li('Rellamadas', ur && `hasta ${U.ddmmyyyy(ur)}`)}
-        ${li('Oportunidades CT', uc && `${Object.keys(d.ct).map(U.mesLabel).join(', ')}`)}
+        ${MDY.TIPOS_OFERTA.map((t) => li(MDY.OFERTAS[t].fila, Object.keys(d[t] || {}).length && Object.keys(d[t]).sort().map(U.mesLabel).join(', '))).join('')}
         ${li('Retención (manual)', Object.keys(estado.manual.retencion[c] || {}).length && Object.keys(estado.manual.retencion[c]).sort().map(U.mesLabel).join(', '))}
         ${li('Headcount (manual)', estado.manual.headcount[c].operadores != null && `${estado.manual.headcount[c].operadores} operadores`)}
       </div>`;
@@ -281,7 +296,7 @@
     const a = estado.manual.asesores || {};
     const n = Object.keys(a).length;
     const sinNombre = new Set();
-    for (const c of CAMPS) for (const m of Object.values(estado.datos[c].ct)) for (const cod of Object.keys(m.asesores)) if (!a[cod]) sinNombre.add(cod);
+    for (const c of CAMPS) for (const t of MDY.TIPOS_OFERTA) for (const m of Object.values(estado.datos[c][t] || {})) for (const cod of Object.keys(m.asesores)) if (!a[cod]) sinNombre.add(cod);
     $('#sub-ases').innerHTML = `<div class="card"><h2>Listado de asesores (código → nombre)</h2>
       <p class="ayuda">El reporte de oportunidades trae solo el código del asesor. Copia desde Excel dos columnas (código y nombre) y pégalas aquí para ver nombres en el ranking. Se guardan para las próximas semanas.</p>
       <textarea id="pegarAses" rows="8" style="width:100%" placeholder="E3082895&#9;Pérez Gómez, Ana&#10;E3072722&#9;Flores Ruiz, Carlos"></textarea>
@@ -307,7 +322,7 @@
         ${campo('TMG Premium', 'objetivos.tmg.premium', o.tmg.premium, '1', 's')}
         ${campo('TMG Full Claro', 'objetivos.tmg.fullclaro', o.tmg.fullclaro, '1', 's')}
         ${campo('% Rellamada (máx.)', 'objetivos.rell', +(o.rell * 100).toFixed(2))}
-        ${campo('Aprovechamiento CT', 'objetivos.ct', +(o.ct * 100).toFixed(2))}
+        ${MDY.TIPOS_OFERTA.map((t) => campo(`Aprovechamiento ${MDY.OFERTAS[t].nombre}`, `objetivos.${t}`, +((o[t] ?? o.ct) * 100).toFixed(2))).join('')}
         ${campo('Retención', 'objetivos.ret', +(o.ret * 100).toFixed(2))}
         ${campo('Adherencia franja', 'objetivos.adh', +(o.adh * 100).toFixed(2))}
       </div>
@@ -316,7 +331,7 @@
         ${campo('NS', 'tolerancia.ns', +(t.ns * 100).toFixed(2), '0.1', 'pp')}
         ${campo('TMG', 'tolerancia.tmg', +(t.tmg * 100).toFixed(2), '1', '% sobre obj.')}
         ${campo('Rellamada', 'tolerancia.rell', +(t.rell * 100).toFixed(2), '0.1', 'pp')}
-        ${campo('CT', 'tolerancia.ct', +(t.ct * 100).toFixed(2), '0.1', 'pp')}
+        ${MDY.TIPOS_OFERTA.map((k) => campo(MDY.OFERTAS[k].nombre, `tolerancia.${k}`, +((t[k] ?? t.ct) * 100).toFixed(2), '0.1', 'pp')).join('')}
         ${campo('Retención', 'tolerancia.ret', +(t.ret * 100).toFixed(2), '0.1', 'pp')}
       </div></div>`;
   }
@@ -346,7 +361,7 @@
     if (ind === 'ns') { const m = MDY.opsMes(vista, c, mes); return k('NS mensual', U.pct(m && m.ns, 2)) + k('Objetivo', U.pct(o.ns, 0)); }
     if (ind === 'tmg') { const m = MDY.opsMes(vista, c, mes); return k('TMG mensual', m ? Math.round(m.tmg) + ' s' : 's/d') + k('Objetivo', o.tmg[c] + ' s'); }
     if (ind === 'rell') { const r = MDY.rellMes(vista, c, mes); return k('Rellamada mensual', U.pct(r && r.pct, 2)) + k('Objetivo', '≤ ' + U.pct(o.rell, 0)); }
-    if (ind === 'ct') { const a = MDY.ctMes(vista, c, mes); return k('Aprovechamiento', a ? U.pct(a.c / a.g) : 's/d') + k('Aprov. / Generadas', a ? `${a.c} / ${a.g}` : 's/d'); }
+    if (MDY.OFERTAS[ind]) { const a = MDY.ctMes(vista, c, mes, ind); return k('Aprovechamiento', a ? U.pct(a.c / a.g) : 's/d') + k('Aprov. / Generadas', a ? `${a.c} / ${a.g}` : 's/d'); }
     if (ind === 'ret') { const s = MDY.retencionSerie(vista, c, mes, 1); return k('Retención', s.length ? U.pct(s[0].ret) : 's/d') + k('Objetivo', U.pct(o.ret, 0)); }
     if (ind === 'hc') { const h = MDY.headcountResumen(vista, c); return k('Staff actual', h.operadores != null ? h.operadores + ' operadores' : 's/d') + k('Cumplimiento', h.cumpl != null ? U.pct(h.cumpl) : 's/d'); }
     return '';
@@ -392,7 +407,7 @@
     html += `<div class="lam"><div class="cab"><div class="tit"><small>RESUMEN EJECUTIVO</small>Estado de indicadores · ${U.mesNombre(mes)}</div></div>
       <div class="cuerpo" style="grid-template-columns:1fr">
         <table class="t"><tr><th>Indicador</th>${CAMPS.map((c) => `<th class="c">${MDY.CAMPANAS[c].nombre}</th><th class="c">Estado</th>`).join('')}</tr>
-        ${[['ns', 'Nivel de Servicio'], ['tmg', 'TMG'], ['rell', '% Rellamada'], ['ct', 'Oportunidades aprovechadas'], ['ret', 'Tasa de retención']].map(([id, n]) => `<tr><td><b>${n}</b></td>${CAMPS.map((c) => {
+        ${[['ns', 'Nivel de Servicio'], ['tmg', 'TMG'], ['rell', '% Rellamada'], ...MDY.TIPOS_OFERTA.map((t) => [t, MDY.OFERTAS[t].fila]), ['ret', 'Tasa de retención']].map(([id, n]) => `<tr><td><b>${n}</b></td>${CAMPS.map((c) => {
           const v = MDY.valorIndicador(vista, c, id, mes); const t = MDY.textosLamina(vista, mes, c, id); const auto = MDY.semaforo(id, v, estado, c);
           return `<td class="c">${v == null ? 's/d' : id === 'tmg' ? Math.round(v) : U.pct(v)}</td><td class="c"><select data-sem="${c}.${id}"><option value="">Auto${auto ? ': ' + auto : ''}</option>${['VERDE', 'AMBAR', 'ROJO'].map((s) => `<option ${t.semaforo === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>`;
         }).join('')}</tr>`).join('')}</table>
@@ -404,13 +419,13 @@
       for (const ind of MDY.INDICADORES) {
         const t = MDY.textosLamina(vista, mes, c, ind.id);
         const clave = `${c}.${ind.id}`;
-        const datos = ind.id === 'nsdiario' ? MDY.opsDiasMes(vista, c, mes).length > 0 : ind.id === 'ctdet' ? !!MDY.ctMes(vista, c, mes) : DECK.tieneDatos(vista, mes, c, ind.id);
+        const datos = ind.id === 'nsdiario' ? MDY.opsDiasMes(vista, c, mes).length > 0 : /det$/.test(ind.id) && ind.id !== 'nsdiario' ? !!MDY.ctMes(vista, c, mes, ind.id.replace(/det$/, '')) : DECK.tieneDatos(vista, mes, c, ind.id);
         const v = MDY.valorIndicador(vista, c, ind.id, mes);
         const sem = t.semaforo || MDY.semaforo(ind.id, v, estado, c);
         const cab = `<div class="cab"><div class="tit"><small>${MDY.CAMPANAS[c].kicker}</small>${ind.nombre} ${sem ? `<span class="pill ${sem}">${sem}</span>` : ''}</div>
           <label class="check"><input type="checkbox" data-incluir="${clave}" ${t.incluir ? 'checked' : ''} ${datos ? '' : 'disabled'}> Incluir lámina</label></div>`;
         if (!datos) {
-          const falta = { ns: 'el reporte de operación', tmg: 'el reporte de operación', nsdiario: 'el reporte diario de operación', rell: 'el reporte de rellamadas', ct: 'el reporte de oportunidades', ctdet: 'el reporte de oportunidades', ret: 'el registro manual de retención', hc: 'el registro manual de headcount' }[ind.id];
+          const falta = { ns: 'el reporte de operación', tmg: 'el reporte de operación', nsdiario: 'el reporte diario de operación', rell: 'el reporte de rellamadas', ct: 'el reporte de oportunidades CT', ctdet: 'el reporte de oportunidades CT', rep: 'el reporte de oportunidades Repetidor', repdet: 'el reporte de oportunidades Repetidor', docsis: 'el reporte de oportunidades Docsis', docsisdet: 'el reporte de oportunidades Docsis', ret: 'el registro manual de retención', hc: 'el registro manual de headcount' }[ind.id];
           html += `<div class="lam">${cab}<div class="cuerpo" style="grid-template-columns:1fr"><span class="muted">Sin datos para ${U.mesLargo(mes)}: falta ${falta}. La lámina no se generará.</span></div></div>`;
           continue;
         }

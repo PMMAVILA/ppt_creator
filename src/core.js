@@ -10,6 +10,14 @@
     fullclaro: { id: 'fullclaro', nombre: 'Full Claro', kicker: 'FULL CLARO BLACK', separador: 'OPERACIONES\nFULL CLARO' },
   };
 
+  // Tipos de oportunidad (mismo formato de Excel, distinto producto ofrecido)
+  const OFERTAS = {
+    ct: { id: 'ct', nombre: 'CT', titulo: 'Oportunidades aprovechadas (CT)', fila: 'Oportunidades CT', producto: 'migración de tecnología', unidad: 'CT' },
+    rep: { id: 'rep', nombre: 'Repetidor', titulo: 'Oportunidades aprovechadas (Repetidor)', fila: 'Oportunidades Repetidor', producto: 'repetidor', unidad: 'repetidores' },
+    docsis: { id: 'docsis', nombre: 'Docsis', titulo: 'Oportunidades aprovechadas (Docsis)', fila: 'Oportunidades Docsis', producto: 'Docsis', unidad: 'Docsis' },
+  };
+  const TIPOS_OFERTA = Object.keys(OFERTAS);
+
   const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sept', 'Oct', 'Nov', 'Dic'];
   const MESES_LARGO = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
   const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
@@ -20,11 +28,13 @@
       tmg: { premium: 648, fullclaro: 648 },
       rell: 0.20,
       ct: 0.30,
+      rep: 0.30,
+      docsis: 0.30,
       ret: 0.85,
       adh: 0.93,
     },
     // Tolerancia para semáforo ÁMBAR (fuera del objetivo pero cerca)
-    tolerancia: { ns: 0.05, tmg: 0.15, rell: 0.03, ct: 0.05, ret: 0.03 },
+    tolerancia: { ns: 0.05, tmg: 0.15, rell: 0.03, ct: 0.05, rep: 0.05, docsis: 0.05, ret: 0.03 },
   };
 
   /* ------------------------------ utilidades ------------------------------ */
@@ -230,7 +240,11 @@
     }
     const partes = [];
     for (const c of Object.keys(agg)) for (const m of Object.keys(agg[c])) partes.push(`${CAMPANAS[c].nombre} ${mesLabel(m)}`);
-    return { tipo: 'ct', agg, resumen: `Oportunidades (CT) · ${total.toLocaleString('es-PE')} registros · ${partes.join(', ')}` };
+    // el tipo (CT / Repetidor / Docsis) lo indica el recuadro donde se cargó el archivo
+    return {
+      tipo: 'oportunidades', oferta: null, agg, total,
+      resumen: `Oportunidades · ${total.toLocaleString('es-PE')} registros · ${partes.join(', ')}`,
+    };
   }
 
   /* ------------------------------ almacén ------------------------------ */
@@ -239,8 +253,8 @@
       version: 1,
       config: JSON.parse(JSON.stringify(CONFIG_DEFECTO)),
       datos: {
-        premium: { mensual: {}, diario: {}, rell: {}, ct: {} },
-        fullclaro: { mensual: {}, diario: {}, rell: {}, ct: {} },
+        premium: { mensual: {}, diario: {}, rell: {}, ct: {}, rep: {}, docsis: {} },
+        fullclaro: { mensual: {}, diario: {}, rell: {}, ct: {}, rep: {}, docsis: {} },
       },
       cargas: [],
       manual: {
@@ -267,8 +281,12 @@
       // reemplaza el mes completo
       for (const k of Object.keys(d[r.campana].rell)) if (k.startsWith(r.mes)) delete d[r.campana].rell[k];
       Object.assign(d[r.campana].rell, r.dias);
-    } else if (r.tipo === 'ct') {
-      for (const c of Object.keys(r.agg)) for (const m of Object.keys(r.agg[c])) d[c].ct[m] = r.agg[c][m];
+    } else if (r.tipo === 'oportunidades') {
+      if (!OFERTAS[r.oferta]) return false; // la app indica el tipo según el recuadro de carga
+      for (const c of Object.keys(r.agg)) for (const m of Object.keys(r.agg[c])) { d[c][r.oferta] = d[c][r.oferta] || {}; d[c][r.oferta][m] = r.agg[c][m]; }
+      estado.cargas.unshift({ archivo: nombreArchivo, tipo: r.tipo, oferta: r.oferta, resumen: `${OFERTAS[r.oferta].fila} · ${r.resumen.replace(/^Oportunidades · /, '')}`, fecha: new Date().toISOString() });
+      estado.cargas = estado.cargas.slice(0, 40);
+      return true;
     } else return false;
     estado.cargas.unshift({ archivo: nombreArchivo, tipo: r.tipo, resumen: r.resumen, fecha: new Date().toISOString() });
     estado.cargas = estado.cargas.slice(0, 40);
@@ -282,7 +300,7 @@
       Object.keys(d.mensual).forEach((k) => s.add(k));
       Object.keys(d.diario).forEach((k) => s.add(k.slice(0, 7)));
       Object.keys(d.rell).forEach((k) => s.add(k.slice(0, 7)));
-      Object.keys(d.ct).forEach((k) => s.add(k));
+      for (const t of TIPOS_OFERTA) Object.keys(d[t] || {}).forEach((k) => s.add(k));
     }
     return [...s].sort();
   }
@@ -292,7 +310,7 @@
     for (const c of Object.keys(CAMPANAS)) {
       const d = estado.datos[c];
       for (const k of [...Object.keys(d.diario), ...Object.keys(d.rell)]) if (k.startsWith(mes) && (!max || k > max)) max = k;
-      for (const m of Object.keys(d.ct)) if (m === mes) for (const k of Object.keys(d.ct[m].dias)) if (!max || k > max) max = k;
+      for (const t of TIPOS_OFERTA) for (const m of Object.keys(d[t] || {})) if (m === mes) for (const k of Object.keys(d[t][m].dias)) if (!max || k > max) max = k;
     }
     return max;
   }
@@ -311,7 +329,8 @@
     const avisos = [];
     for (const c of Object.keys(CAMPANAS)) {
       const d = estado.datos[c];
-      const diario = {}, rell = {}, mensual = {}, ct = {};
+      const diario = {}, rell = {}, mensual = {};
+      const ofertas = {};
       for (const [k, v] of Object.entries(d.diario)) if (k <= fechaCorte) diario[k] = v;
       for (const [k, v] of Object.entries(d.rell)) if (k <= fechaCorte) rell[k] = v;
       const hayDiarioMesCorte = Object.keys(diario).some((k) => k.startsWith(mesCorte));
@@ -322,12 +341,14 @@
           if (Object.keys(d.diario).length) avisos.push(`${CAMPANAS[c].nombre}: no hay reporte diario de ${mesLargo(mesCorte)}; se usa el acumulado mensual completo.`);
         }
       }
-      for (const [m, a] of Object.entries(d.ct)) {
+      for (const t of TIPOS_OFERTA) {
+      const ct = (ofertas[t] = {});
+      for (const [m, a] of Object.entries(d[t] || {})) {
         if (m < mesCorte) { ct[m] = a; continue; }
         if (m > mesCorte) continue;
         const dias = Object.keys(a.dias).filter((k) => k <= fechaCorte);
         if (!dias.length) continue;
-        if (!a.dias[dias[0]].as) { ct[m] = a; avisos.push(`${CAMPANAS[c].nombre}: vuelve a cargar el reporte de oportunidades de ${mesLargo(m)} para poder recortarlo por fecha.`); continue; }
+        if (!a.dias[dias[0]].as) { ct[m] = a; avisos.push(`${CAMPANAS[c].nombre}: vuelve a cargar el reporte de ${OFERTAS[t].fila.toLowerCase()} de ${mesLargo(m)} para poder recortarlo por fecha.`); continue; }
         const n = nuevoAggCT();
         for (const k of dias) {
           const x = a.dias[k];
@@ -338,7 +359,8 @@
         }
         ct[m] = n;
       }
-      datos[c] = { mensual, diario, rell, ct };
+      }
+      datos[c] = { mensual, diario, rell, ...ofertas };
     }
     const manual = Object.assign({}, estado.manual, {
       retencion: Object.fromEntries(Object.entries(estado.manual.retencion).map(([c, r]) => [c, Object.fromEntries(Object.entries(r || {}).filter(([m]) => m <= mesCorte))])),
@@ -417,16 +439,16 @@
     return out;
   }
 
-  function ctMes(estado, camp, mes) { return estado.datos[camp].ct[mes] || null; }
+  function ctMes(estado, camp, mes, tipo = 'ct') { return (estado.datos[camp][tipo] || {})[mes] || null; }
   function ctSemanas(a, mes) {
     const g = {};
     const f = {};
     for (const [k, v] of Object.entries(a.dias)) { const s = semanaDe(k); g[s] = g[s] || { g: 0, c: 0 }; g[s].g += v.g; g[s].c += v.c; (f[s] = f[s] || []).push(k); }
     return Object.keys(g).map(Number).sort((x, y) => x - y).map((s) => ({ semana: s, etiqueta: `Sem ${s}`, rango: rangoReal(f[s]), ...g[s], pct: div(g[s].c, g[s].g) }));
   }
-  function ctSerieMensual(estado, camp, mesFin, n = 6) {
+  function ctSerieMensual(estado, camp, mesFin, n = 6, tipo = 'ct') {
     const out = []; let m = mesFin;
-    for (let i = 0; i < n; i++) { const a = ctMes(estado, camp, m); if (a) out.unshift({ mes: m, g: a.g, c: a.c, pct: div(a.c, a.g), porDia: a.c / Object.keys(a.dias).length }); m = mesAnterior(m); }
+    for (let i = 0; i < n; i++) { const a = ctMes(estado, camp, m, tipo); if (a) out.unshift({ mes: m, g: a.g, c: a.c, pct: div(a.c, a.g), porDia: a.c / Object.keys(a.dias).length }); m = mesAnterior(m); }
     return out;
   }
   function ctAsesores(estado, a, minimo = 10) {
@@ -444,7 +466,7 @@
     if (tipo === 'ns') return valor >= o.ns ? 'VERDE' : valor >= o.ns - t.ns ? 'AMBAR' : 'ROJO';
     if (tipo === 'tmg') { const obj = o.tmg[camp]; return valor <= obj ? 'VERDE' : valor <= obj * (1 + t.tmg) ? 'AMBAR' : 'ROJO'; }
     if (tipo === 'rell') return valor <= o.rell ? 'VERDE' : valor <= o.rell + t.rell ? 'AMBAR' : 'ROJO';
-    if (tipo === 'ct') return valor >= o.ct ? 'VERDE' : valor >= o.ct - t.ct ? 'AMBAR' : 'ROJO';
+    if (OFERTAS[tipo]) { const ob = o[tipo] ?? o.ct, tol = t[tipo] ?? t.ct; return valor >= ob ? 'VERDE' : valor >= ob - tol ? 'AMBAR' : 'ROJO'; }
     if (tipo === 'ret') return valor >= o.ret ? 'VERDE' : valor >= o.ret - t.ret ? 'AMBAR' : 'ROJO';
     return null;
   }
@@ -580,13 +602,14 @@
     return { origen, resultado };
   }
 
-  function insightsCT(estado, camp, mes) {
-    const a = ctMes(estado, camp, mes);
-    const prevA = ctMes(estado, camp, mesAnterior(mes));
+  function insightsCT(estado, camp, mes, tipo = 'ct') {
+    const U_ = OFERTAS[tipo].unidad;
+    const a = ctMes(estado, camp, mes, tipo);
+    const prevA = ctMes(estado, camp, mesAnterior(mes), tipo);
     const origen = [], resultado = [];
     if (!a) return { origen, resultado, sinDatos: true };
     const nd = Object.keys(a.dias).length;
-    origen.push(`Aprovechamiento de ${pct(a.c / a.g)} (${num(a.c)} / ${num(a.g)} oportunidades), promedio de ${num(a.c / nd, 1)} CT diarios.`);
+    origen.push(`Aprovechamiento de ${pct(a.c / a.g)} (${num(a.c)} / ${num(a.g)} oportunidades), promedio de ${num(a.c / nd, 1)} ${U_} diarios.`);
     const f = a.franjas;
     const fp = (x) => (x.g ? x.c / x.g : null);
     if (f.M.g && (f.T.g || f.N.g)) {
@@ -600,9 +623,9 @@
       const med = mediana(ases.map((x) => x.pct));
       const bajos = ases.filter((x) => x.pct < med);
       const extra = Math.round(bajos.reduce((s, x) => s + (med - x.pct) * x.g, 0));
-      resultado.push(`Brecha entre asesores: ${pct(ases[0].pct, 0)} (mejor) vs ${pct(ases[ases.length - 1].pct, 0)} (menor). Si los ${bajos.length} asesores bajo la mediana llegaran a ${pct(med, 0)}, serían +${extra} CT (${pct((a.c + extra) / a.g)}).`);
+      resultado.push(`Brecha entre asesores: ${pct(ases[0].pct, 0)} (mejor) vs ${pct(ases[ases.length - 1].pct, 0)} (menor). Si los ${bajos.length} asesores bajo la mediana llegaran a ${pct(med, 0)}, serían +${extra} ${U_} (${pct((a.c + extra) / a.g)}).`);
     }
-    if (prevA) resultado.push(`${a.c / a.g >= prevA.c / prevA.g ? 'Incremento' : 'Reducción'} de ${Math.abs((a.c / a.g - prevA.c / prevA.g) * 100).toFixed(1)} pp vs ${mesNombre(mesAnterior(mes)).toLowerCase()} (${pct(prevA.c / prevA.g)} → ${pct(a.c / a.g)}); ${num(prevA.c / Object.keys(prevA.dias).length, 1)} → ${num(a.c / nd, 1)} CT diarios.`);
+    if (prevA) resultado.push(`${a.c / a.g >= prevA.c / prevA.g ? 'Incremento' : 'Reducción'} de ${Math.abs((a.c / a.g - prevA.c / prevA.g) * 100).toFixed(1)} pp vs ${mesNombre(mesAnterior(mes)).toLowerCase()} (${pct(prevA.c / prevA.g)} → ${pct(a.c / a.g)}); ${num(prevA.c / Object.keys(prevA.dias).length, 1)} → ${num(a.c / nd, 1)} ${U_} diarios.`);
     const sem = ctSemanas(a, mes);
     if (sem.length >= 2) { const x = sem[sem.length - 1], y = sem[sem.length - 2]; resultado.push(`${x.etiqueta} (${x.rango}): ${pct(x.pct)} de aprovechamiento, ${pp(x.pct - y.pct)} vs ${y.etiqueta}.`); }
     return { origen, resultado };
@@ -655,6 +678,10 @@
     { id: 'rell', nombre: '% Rellamada', titulo: '% Rellamada' },
     { id: 'ct', nombre: 'Oportunidades aprovechadas (CT)', titulo: 'Oportunidades aprovechadas (CT)' },
     { id: 'ctdet', nombre: 'CT por asesor y franja', titulo: 'Oportunidades aprovechadas (CT)', sinTextos: true },
+    { id: 'rep', nombre: 'Oportunidades aprovechadas (Repetidor)', titulo: 'Oportunidades aprovechadas (Repetidor)' },
+    { id: 'repdet', nombre: 'Repetidor por asesor y franja', titulo: 'Oportunidades aprovechadas (Repetidor)', sinTextos: true },
+    { id: 'docsis', nombre: 'Oportunidades aprovechadas (Docsis)', titulo: 'Oportunidades aprovechadas (Docsis)' },
+    { id: 'docsisdet', nombre: 'Docsis por asesor y franja', titulo: 'Oportunidades aprovechadas (Docsis)', sinTextos: true },
     { id: 'ret', nombre: 'Retención/Cancelación', titulo: 'Retención/Cancelación' },
     { id: 'hc', nombre: 'Headcount', titulo: 'Headcount' },
   ];
@@ -663,7 +690,7 @@
     if (ind === 'ns') return insightsNS(estado, camp, mes);
     if (ind === 'tmg') return insightsTMG(estado, camp, mes);
     if (ind === 'rell') return insightsRell(estado, camp, mes);
-    if (ind === 'ct') return insightsCT(estado, camp, mes);
+    if (OFERTAS[ind]) return insightsCT(estado, camp, mes, ind);
     if (ind === 'ret') return insightsRet(estado, camp, mes);
     if (ind === 'hc') return insightsHC(estado, camp);
     return { origen: [], resultado: [] };
@@ -673,7 +700,7 @@
     if (ind === 'ns') { const m = opsMes(estado, camp, mes); return m ? m.ns : null; }
     if (ind === 'tmg') { const m = opsMes(estado, camp, mes); return m ? m.tmg : null; }
     if (ind === 'rell') { const r = rellMes(estado, camp, mes); return r ? r.pct : null; }
-    if (ind === 'ct') { const a = ctMes(estado, camp, mes); return a ? a.c / a.g : null; }
+    if (OFERTAS[ind]) { const a = ctMes(estado, camp, mes, ind); return a ? a.c / a.g : null; }
     if (ind === 'ret') { const s = retencionSerie(estado, camp, mes, 1); return s.length ? s[0].ret : null; }
     return null;
   }
@@ -704,7 +731,7 @@
   }
 
   const api = {
-    CAMPANAS, CONFIG_DEFECTO, INDICADORES, MESES, DIAS,
+    CAMPANAS, OFERTAS, TIPOS_OFERTA, CONFIG_DEFECTO, INDICADORES, MESES, DIAS,
     util: { pct, pp, seg, num, signo, mesLabel, mesLargo, mesNombre, mesAnterior, ddmm, ddmmyyyy, dow, semanaDe, rangoSemana, serialAISO, norm },
     interpretarLibro, estadoVacio, incorporar, mesesDisponibles, ultimaFechaDatos, recortar,
     opsMes, opsDiasMes, opsSemanas, serieMensual, sumarOps,

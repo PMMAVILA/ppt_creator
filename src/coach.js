@@ -15,8 +15,8 @@
     estable: { nombre: 'Sin referencia', color: 'AMBAR', mensaje: 'No hay mes anterior para comparar: centrar la exposición en la brecha vs objetivo y la evolución semanal.' },
   };
   // dirección: +1 = mayor es mejor, -1 = menor es mejor
-  const DIR = { ns: 1, tmg: -1, rell: -1, ct: 1, ret: 1 };
-  const NOMBRE = { ns: 'Nivel de Servicio', tmg: 'TMG', rell: '% Rellamada', ct: 'Aprovechamiento de CT', ret: 'Retención', hc: 'Headcount' };
+  const DIR = { ns: 1, tmg: -1, rell: -1, ct: 1, rep: 1, docsis: 1, ret: 1 };
+  const NOMBRE = { ns: 'Nivel de Servicio', tmg: 'TMG', rell: '% Rellamada', ct: 'Aprovechamiento de CT', rep: 'Aprovechamiento de Repetidor', docsis: 'Aprovechamiento de Docsis', ret: 'Retención', hc: 'Headcount' };
 
   function fmt(ind, v) { return v == null ? 's/d' : ind === 'tmg' ? U.seg(v) : U.pct(v); }
   function delta(ind, a, b) { return ind === 'tmg' ? U.signo(a - b, 0, ' s') : U.pp(a - b); }
@@ -101,8 +101,8 @@
         if (pd - r.pct >= 0.03) add('Reforzar resolución en fines de semana (supervisor de guardia y acceso a áreas de soporte).', `Domingos con ${U.pct(pd)} de rellamada.`);
       }
     }
-    if (ind === 'ct') {
-      const a = MDY.ctMes(estado, camp, mes); if (!a) return out;
+    if (MDY.OFERTAS[ind]) {
+      const a = MDY.ctMes(estado, camp, mes, ind); if (!a) return out;
       const f = a.franjas; const p = (x) => (x.g ? x.c / x.g : null);
       const peor = [['tarde', p(f.T)], ['noche', p(f.N)]].filter((x) => x[1] != null).sort((x, y) => x[1] - y[1])[0];
       if (peor && p(f.M) != null && p(f.M) - peor[1] >= 0.05) add(`Refuerzo del ofrecimiento en el turno ${peor[0]}: recordatorio a mitad de turno y seguimiento del supervisor a las oportunidades del día.`, `Turno ${peor[0]} ${U.pct(peor[1])} vs mañana ${U.pct(p(f.M))}.`);
@@ -113,7 +113,7 @@
         add(`PDA para los ${bajos} asesores bajo la mediana (${U.pct(med, 0)}) con meta individual, y duplas con los mejores (${ases.slice(0, 2).map((x) => x.nombre).join(', ')}).`, 'Brecha amplia entre asesores.');
       }
       const top = Object.entries(a.perdidas).sort((x, y) => y[1] - x[1])[0];
-      if (top) add(`Guion de oferta específico para llamadas de "${top[0].toLowerCase()}", el motivo con más oportunidades desperdiciadas.`, `${top[1]} oportunidades perdidas en ese motivo.`);
+      if (top) add(`Guion de oferta de ${MDY.OFERTAS[ind].producto} para llamadas de "${top[0].toLowerCase()}", el motivo con más oportunidades desperdiciadas.`, `${top[1]} oportunidades perdidas en ese motivo.`);
       add('Reforzar el esquema de comisiones (calculadora + tabla) y revisar semanalmente los motivos de no aceptación.', 'Sostiene la motivación al ofrecimiento.');
     }
     if (ind === 'ret') {
@@ -139,6 +139,8 @@
     tmg: ['¿Qué asesores concentran la desviación?', '¿Es un tema de personal nuevo o de proceso?', '¿Qué impacto tiene en el NS?'],
     rell: ['¿Por qué vuelven a llamar los clientes?', '¿Qué asesores generan más rellamadas?', '¿Está relacionado con el abandono?'],
     ct: ['¿Por qué no se aceptan las ofertas?', '¿Quiénes son los mejores y qué hacen distinto?', '¿Cuántas migraciones más podemos lograr?'],
+    rep: ['¿Por qué no se aceptan los repetidores?', '¿Quiénes son los mejores y qué hacen distinto?', '¿Cuántos repetidores más podemos colocar?'],
+    docsis: ['¿Por qué no se acepta Docsis?', '¿Quiénes son los mejores y qué hacen distinto?', '¿Cuántas ventas Docsis más podemos lograr?'],
     ret: ['¿Qué arma de retención funciona mejor?', '¿Cuánto se pierde por cada punto de retención?'],
     hc: ['¿Cuándo se cierran las vacantes?', '¿Qué turno está más descubierto?'],
   };
@@ -165,11 +167,12 @@
       const r = MDY.rellMes(estado, camp, mes); if (!r) return null;
       return `${U.num(r.rell)} veces un cliente tuvo que volver a llamar porque su caso no quedó resuelto: ${positivo ? 'cada punto que bajamos es un cliente que no repite la molestia.' : 'es esfuerzo doble para él y para el equipo.'}`;
     }
-    if (ind === 'ct') {
-      const a = MDY.ctMes(estado, camp, mes); if (!a) return null;
+    if (MDY.OFERTAS[ind]) {
+      const a = MDY.ctMes(estado, camp, mes, ind); if (!a) return null;
+      const beneficio = { ct: 'migrar a una mejor tecnología', rep: 'mejorar su cobertura wifi con un repetidor', docsis: 'mejorar su servicio con Docsis' }[ind];
       return positivo
-        ? `${U.num(a.c)} clientes ya migraron a una mejor tecnología gracias al ofrecimiento del equipo.`
-        : `${U.num(a.g - a.c)} clientes que podían migrar a una mejor tecnología se fueron sin la oferta: es servicio que dejamos de darles (y comisión que el equipo deja de ganar).`;
+        ? `${U.num(a.c)} clientes aceptaron la oferta de ${MDY.OFERTAS[ind].producto} gracias al ofrecimiento del equipo.`
+        : `${U.num(a.g - a.c)} clientes que podían ${beneficio} se fueron sin la oferta: es servicio que dejamos de darles (y comisión que el equipo deja de ganar).`;
     }
     if (ind === 'ret') {
       if (e.valor == null) return null;
@@ -277,7 +280,7 @@
     let html = '';
     for (const camp of ['premium', 'fullclaro']) {
       let bloque = '';
-      for (const ind of ['ns', 'tmg', 'rell', 'ct', 'ret', 'hc']) {
+      for (const ind of ['ns', 'tmg', 'rell', ...MDY.TIPOS_OFERTA, 'ret', 'hc']) {
         const t = MDY.textosLamina(estado, mes, camp, ind);
         if (!t.incluir) continue;
         const p = pitch(estado, camp, ind, mes, t);
