@@ -46,23 +46,25 @@ for (const [c, nombre] of Object.entries(CAMPS)) {
   }
 }
 
-// Oportunidades: mismo formato y mismo nombre; solo cambia el producto ofrecido y la tasa
+// Oportunidades: mismo nombre de archivo; cada tipo agrega sus columnas propias
 const OFERTAS = {
   ct: { cumplida: 'MIGRACIÓN DE TECNOLOGÍA', tasa: 0.27 },
-  rep: { cumplida: 'VENTA DE REPETIDOR', tasa: 0.18 },
-  docsis: { cumplida: 'MIGRACIÓN DOCSIS', tasa: 0.35 },
+  rep: { cumplida: 'ACCESORIOS FIJOS', tasa: 0.18, extra: ['customer_para_prestamo'] },
+  docsis: { cumplida: 'SOLICITUD DE MANTENIMIENTO PARA ASISTENCIA TÉCNICA', tasa: 0.35, extra: ['customer_aplica_docsis', 'estado_sot'] },
 };
 const PERDIDAS = ['POSTVENTA', 'DEVOLUCIÓN DE LLAMADA', 'DESISTIMIENTO DE CANCELACIÓN', 'FACTURACIÓN', 'SOLICITUDES TÉCNICAS'];
 const H = ['asesor', 'dia_registro', 'nro_interaccion', 'campana_fija', 'cargo', 'bpo', 'clase', 'subclase', 'oportunidad', 'customer_id', 'linea', 'fecha_hora', 'customer_movil'];
 for (const [of, cfg] of Object.entries(OFERTAS)) {
-  const filas = [H];
+  const filas = [[...H, ...(cfg.extra || [])]];
+  const SOT = ['ATENDIDO', 'ATENDIDO', 'ATENDIDO', 'PENDIENTE', 'RECHAZADO'];
   let n = 0;
   for (const mes of [11, 12]) for (let d = 1; d <= (mes === 11 ? 30 : 14); d++) for (let k = 0; k < 18; k++) {
     const prem = azar() < 0.3, h = 8 + Math.floor(azar() * 14), ok = azar() < cfg.tasa * (h < 13 ? 1.2 : 0.8);
     filas.push([`E30${String(1000 + Math.floor(azar() * 30))}`, serial(2026, mes, d), String(4500000000 + ++n),
       prem ? 'Atención Premium (IN)' : 'Atención Especial Full Claro', prem ? 'Asesor Clientes Premium Mdy' : 'Asesor Full Claro Black Mdy', 'Mdy',
       'VARIACIÓN - ESTADO DEL SERVICIO/CLIENTE', ok ? cfg.cumplida : PERDIDAS[Math.floor(azar() * PERDIDAS.length)],
-      ok ? 'OPORTUNIDAD CUMPLIDA' : 'OPORTUNIDAD DESPERDICIADA', 10000000 + n, null, serial(2026, mes, d, h) + azar() / 48, null]);
+      ok ? 'OPORTUNIDAD CUMPLIDA' : 'OPORTUNIDAD DESPERDICIADA', 10000000 + n, null, serial(2026, mes, d, h) + azar() / 48, null,
+      ...(of === 'rep' ? [20000000 + n] : of === 'docsis' ? [30000000 + n, ok ? SOT[Math.floor(azar() * SOT.length)] : null] : [])]);
   }
   const dir = path.join(out, of);
   fs.mkdirSync(dir, { recursive: true });

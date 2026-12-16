@@ -208,8 +208,8 @@
     const col = (...ns) => { for (const n of ns) { const i = H.indexOf(norm(n)); if (i >= 0) return i; } return -1; };
     const iA = col('asesor', 'asesor_atencion'), iD = col('dia_registro', 'dia_atencion'), iC = col('campana_fija'), iO = col('oportunidad'),
       iS = col('subclase'), iF = col('fecha_hora'), iCargo = col('cargo'), iSot = col('estado_sot');
-    // Formato reconocible por sus columnas propias (si no, se acepta en el recuadro elegido)
-    const formato = H.includes(norm('customer_aplica_docsis')) ? 'docsis' : null;
+    // Formato según sus columnas propias: Docsis (customer_aplica_docsis), Repetidor (customer_para_prestamo), si no CT
+    const formato = H.includes(norm('customer_aplica_docsis')) ? 'docsis' : H.includes(norm('customer_para_prestamo')) ? 'rep' : 'ct';
     const agg = {}; // campana -> mes -> agg
     let total = 0;
     for (let i = 1; i < filas.length; i++) {

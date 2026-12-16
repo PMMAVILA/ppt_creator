@@ -53,7 +53,7 @@ Mismo contenido, sin internet ni Claude; los datos no salen de tu computadora:
    | Operación diaria del mes en curso | Columna `Fecha` + `NS` |
    | Rellamadas (mes cerrado y mes en curso) | Columna `FECHA - Día` + `Rellamadas` |
 
-   Los reportes de **oportunidades** (CT, Repetidor y Docsis) tienen el mismo formato y a veces el mismo nombre, por eso cada uno se suelta en **su propio recuadro**: el tipo lo define el recuadro. Cada tipo genera su lámina de aprovechamiento, su lámina de detalle (asesores, franjas, motivos) y su fila en el Resumen Ejecutivo.
+   Los reportes de **oportunidades** (CT, Repetidor y Docsis) tienen el mismo formato y a veces el mismo nombre, por eso cada uno se suelta en **su propio recuadro**. La herramienta reconoce el formato por sus columnas propias (Repetidor: `customer_para_prestamo`; Docsis: `customer_aplica_docsis`, `estado_sot`) y avisa si un archivo cae en el recuadro equivocado. Cada tipo genera su lámina de aprovechamiento, su lámina de detalle (asesores, franjas, motivos) y su fila en el Resumen Ejecutivo.
 
    La campaña y el periodo se leen de la nota **"Filtros aplicados"** al pie de cada reporte. Cada carga actualiza el histórico (los meses anteriores se conservan).
 2. **Registro manual** — lo que solo tú conoces:
