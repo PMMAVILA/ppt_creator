@@ -152,6 +152,7 @@
     if (H[0] === 'FECHA' && H.includes('NS')) return leerOps(filas, header, filtros, 'diario');
     if (H[0].startsWith('FECHA - DIA') && H.includes('RELLAMADAS')) return leerRellamada(filas, header, filtros);
     if (H[0] === 'PERIODO' && H.some((h) => h.startsWith('% RELL'))) return leerRellamadaMensual(filas, header, filtros);
+    if (H.includes('NOM_SUPERIOR_INMEDIATO_01')) return leerAsesores(filas, header, filtros);
     return { tipo: 'desconocido', error: 'No reconozco el formato de este archivo.' };
   }
 
@@ -222,6 +223,45 @@
     return {
       tipo: 'rellamada_mensual', campana: filtros.campana, meses,
       resumen: `${CAMPANAS[filtros.campana].nombre} · Rellamadas mensual · ${k.length ? mesLabel(k[0]) + ' a ' + mesLabel(k[k.length - 1]) : 'sin filas'}`,
+    };
+  }
+
+  /* ---- Detalle diario por asesor (% Rellamada o TMG) ----
+   * Día | NOM_SUPERIOR_INMEDIATO_01 | NOMBRES_COMPLETOS / Nombre_Agente | ANTIGUEDAD_AS | % Rell. as. / TMG
+   * No trae campaña ni mes: los indica la app al cargarlo (salvo que vengan en "Filtros aplicados"). */
+  const TRAMOS = ['00-01 mes', '01-03 meses', '03-06 meses', '06-12 meses', '12 meses a más'];
+  function numeroLocal(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'number') return v;
+    let t = String(v).trim();
+    const esPct = t.includes('%');
+    t = t.replace('%', '').replace(/\s/g, '');
+    if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+    const n = Number(t);
+    return isNaN(n) ? null : esPct ? n / 100 : n;
+  }
+  function leerAsesores(filas, header, filtros) {
+    const H = header.map(norm);
+    const iD = H.findIndex((h) => h === 'DIA');
+    const iS = H.indexOf('NOM_SUPERIOR_INMEDIATO_01');
+    const iN = H.findIndex((h) => h === 'NOMBRES_COMPLETOS' || h === 'NOMBRE_AGENTE');
+    const iT = H.indexOf('ANTIGUEDAD_AS');
+    let iV = H.findIndex((h) => h.startsWith('% RELL'));
+    const indicador = iV >= 0 ? 'rell' : 'tmg';
+    if (iV < 0) iV = H.indexOf('TMG');
+    if (iD < 0 || iN < 0 || iV < 0) return { tipo: 'desconocido', error: 'Reporte por asesor incompleto (faltan Día, asesor o valor).' };
+    const registros = [];
+    for (let i = 1; i < filas.length; i++) {
+      const r = filas[i];
+      if (!r || typeof r[iD] !== 'number' || !r[iN]) continue;
+      const v = numeroLocal(r[iV]);
+      if (v == null) continue;
+      registros.push([r[iD], String(r[iS] || 'SIN SUPERVISOR').trim(), String(r[iN]).trim(), String(r[iT] || 'SIN DATO').trim(), v]);
+    }
+    const ases = new Set(registros.map((x) => x[2])).size;
+    return {
+      tipo: 'asesores', indicador, campana: filtros.campana, mes: filtros.periodo, registros,
+      resumen: `Análisis por asesor · ${indicador === 'rell' ? '% Rellamada' : 'TMG'} · ${ases} asesores, ${registros.length} registros diarios`,
     };
   }
 
@@ -315,6 +355,11 @@
       // reemplaza el mes completo
       for (const k of Object.keys(d[r.campana].rell)) if (k.startsWith(r.mes)) delete d[r.campana].rell[k];
       Object.assign(d[r.campana].rell, r.dias);
+    } else if (r.tipo === 'asesores') {
+      if (!CAMPANAS[r.campana] || !/^\d{4}-\d{2}$/.test(r.mes || '')) return false; // la app indica campaña y mes
+      const k = r.indicador === 'rell' ? 'asesorRell' : 'asesorTmg';
+      d[r.campana][k] = d[r.campana][k] || {};
+      d[r.campana][k][r.mes] = r.registros;
     } else if (r.tipo === 'rellamada_mensual') {
       d[r.campana].rellM = Object.assign(d[r.campana].rellM || {}, r.meses);
     } else if (r.tipo === 'oportunidades') {
@@ -402,7 +447,16 @@
         ct[m] = n;
       }
       }
-      datos[c] = { mensual, diario, rell, rellM, ...ofertas };
+      const dCorte = Number(fechaCorte.slice(8));
+      const porAsesor = {};
+      for (const k of ['asesorRell', 'asesorTmg']) {
+        porAsesor[k] = {};
+        for (const [m, regs] of Object.entries(d[k] || {})) {
+          if (m < mesCorte) porAsesor[k][m] = regs;
+          else if (m === mesCorte) porAsesor[k][m] = regs.filter((x) => x[0] <= dCorte);
+        }
+      }
+      datos[c] = { mensual, diario, rell, rellM, ...ofertas, ...porAsesor };
     }
     const manual = Object.assign({}, estado.manual, {
       retencion: Object.fromEntries(Object.entries(estado.manual.retencion).map(([c, r]) => [c, Object.fromEntries(Object.entries(r || {}).filter(([m]) => m <= mesCorte))])),
@@ -587,6 +641,69 @@
     return { origen, resultado };
   }
 
+  /**
+   * Análisis por asesor de un mes: promedio, semanas, avance, impacto, supervisor y antigüedad actuales.
+   * ind: 'rell' | 'tmg'. Impacto = desviación sobre el objetivo × días con atención (no hay volúmenes en el reporte).
+   */
+  function analisisAsesores(estado, camp, mes, ind) {
+    const regs = ((estado.datos[camp] || {})[ind === 'rell' ? 'asesorRell' : 'asesorTmg'] || {})[mes];
+    if (!regs || !regs.length) return null;
+    const obj = ind === 'rell' ? objetivoRell(estado, camp, mes) : estado.config.objetivos.tmg[camp];
+    const prevRegs = ((estado.datos[camp] || {})[ind === 'rell' ? 'asesorRell' : 'asesorTmg'] || {})[mesAnterior(mes)];
+    const promPrev = {};
+    if (prevRegs) { const g = {}; for (const [, , n, , v] of prevRegs) (g[n] = g[n] || []).push(v); for (const [n, a] of Object.entries(g)) promPrev[n] = a.reduce((x, y) => x + y, 0) / a.length; }
+    const sem = (d) => Math.floor((d - 1) / 7) + 1;
+    const semanas = [...new Set(regs.map((x) => sem(x[0])))].sort((a, b) => a - b);
+    const porAg = {};
+    for (const [d, sup, n, ant, v] of regs) {
+      const a = (porAg[n] = porAg[n] || { nombre: n, vals: [], sem: {}, ultDia: 0 });
+      a.vals.push(v);
+      (a.sem[sem(d)] = a.sem[sem(d)] || []).push(v);
+      if (d >= a.ultDia) { a.ultDia = d; a.sup = sup; a.ant = ant; }
+    }
+    const prom = (arr) => (arr && arr.length ? arr.reduce((x, y) => x + y, 0) / arr.length : null);
+    const agentes = Object.values(porAg).map((a) => {
+      const semProm = semanas.map((s) => prom(a.sem[s]));
+      const conDatos = semProm.filter((x) => x != null);
+      const p = prom(a.vals);
+      return {
+        nombre: a.nombre, sup: a.sup, ant: a.ant, dias: a.vals.length, prom: p, semanas: semProm,
+        avance: conDatos.length >= 2 ? conDatos[conDatos.length - 1] - conDatos[conDatos.length - 2] : null,
+        mesAnt: promPrev[a.nombre] ?? null,
+        impacto: Math.max(0, p - obj) * a.vals.length,
+      };
+    }).sort((x, y) => y.impacto - x.impacto || y.prom - x.prom);
+    const sups = [...new Set(agentes.map((a) => a.sup))].sort().map((sup) => {
+      const ag = agentes.filter((a) => a.sup === sup);
+      return {
+        sup, agentes: ag, top: ag.filter((a) => a.impacto > 0).slice(0, 5),
+        prom: prom(ag.map((a) => a.prom)),
+        semanas: semanas.map((s) => prom(regs.filter((x) => x[1] === sup && sem(x[0]) === s).map((x) => x[4]))),
+      };
+    });
+    const tramos = [...new Set([...TRAMOS, ...agentes.map((a) => a.ant)])].filter((t) => agentes.some((a) => a.ant === t)).map((t) => {
+      const ag = agentes.filter((a) => a.ant === t);
+      const nombres = new Set(ag.map((x) => x.nombre));
+      return {
+        tramo: t, asesores: ag.length, prom: prom(ag.map((a) => a.prom)), sobreObj: ag.filter((a) => a.prom > obj).length,
+        semanas: semanas.map((s) => prom(regs.filter((x) => nombres.has(x[2]) && sem(x[0]) === s).map((x) => x[4]))),
+      };
+    });
+    return { ind, obj, semanas: semanas.map((s) => `Sem ${s}`), agentes, sups, tramos, ultimoDia: Math.max(...regs.map((x) => x[0])) };
+  }
+  function insightsAsesores(estado, camp, mes, ind) {
+    const a = analisisAsesores(estado, camp, mes, ind);
+    if (!a) return [];
+    const f = (v) => (ind === 'rell' ? pct(v) : seg(v));
+    const out = [];
+    const top = a.agentes.filter((x) => x.impacto > 0).slice(0, 3);
+    if (top.length) out.push(`Mayor impacto por asesor: ${top.map((x) => `${x.nombre.split(' ').slice(0, 2).join(' ')} (${f(x.prom)})`).join(', ')}.`);
+    const malos = a.tramos.filter((t) => t.prom > a.obj).sort((x, y) => y.prom - x.prom);
+    if (malos.length && a.tramos.length > 1) out.push(`Por antigüedad, el tramo más desviado es ${malos[0].tramo}: ${f(malos[0].prom)} promedio (${malos[0].asesores} asesores).`);
+    if (a.sups.length > 1) { const s = [...a.sups].sort((x, y) => y.prom - x.prom)[0]; out.push(`Equipo con mayor desvío: ${s.sup.split(' ').slice(0, 2).join(' ')} (${f(s.prom)} promedio por asesor).`); }
+    return out;
+  }
+
   function insightsTMG(estado, camp, mes) {
     const obj = estado.config.objetivos.tmg[camp];
     const m = opsMes(estado, camp, mes);
@@ -616,6 +733,7 @@
       const t = tendencia(sem.map((s) => s.tmg));
       if (t.n >= 2) resultado.push(`${t.n + 1} semanas consecutivas ${t.dir < 0 ? 'reduciendo' : 'aumentando'} el TMG.`);
     }
+    origen.push(...insightsAsesores(estado, camp, mes, 'tmg'));
     return { origen, resultado };
   }
 
@@ -657,6 +775,7 @@
       const t = tendencia(sem.map((s) => s.pct));
       if (t.n >= 2) resultado.push(`${t.n + 1} semanas consecutivas ${t.dir < 0 ? 'a la baja' : 'al alza'}.`);
     }
+    origen.push(...insightsAsesores(estado, camp, mes, 'rell'));
     return { origen, resultado };
   }
 
@@ -738,7 +857,9 @@
     { id: 'ns', nombre: 'Nivel de Servicio', titulo: 'Nivel de Servicio' },
     { id: 'nsdiario', nombre: 'NS diario', titulo: 'Nivel de Servicio', sinTextos: true },
     { id: 'tmg', nombre: 'TMG', titulo: 'TMG' },
+    { id: 'tmgases', nombre: 'TMG por asesor y antigüedad', titulo: 'TMG · Análisis por asesor', sinTextos: true },
     { id: 'rell', nombre: '% Rellamada', titulo: '% Rellamada' },
+    { id: 'rellases', nombre: '% Rellamada por asesor y antigüedad', titulo: '% Rellamada · Análisis por asesor', sinTextos: true },
     { id: 'ct', nombre: 'Oportunidades aprovechadas (CT)', titulo: 'Oportunidades aprovechadas (CT)' },
     { id: 'ctdet', nombre: 'CT por asesor y franja', titulo: 'Oportunidades aprovechadas (CT)', sinTextos: true },
     { id: 'rep', nombre: 'Oportunidades aprovechadas (Repetidor)', titulo: 'Oportunidades aprovechadas (Repetidor)' },
@@ -800,7 +921,7 @@
     opsMes, opsDiasMes, opsSemanas, serieMensual, sumarOps,
     rellMes, rellDias, rellSemanas, rellSerieMensual,
     ctMes, ctSemanas, ctSerieMensual, ctAsesores, mediana,
-    retencionSerie, headcountResumen,
+    retencionSerie, headcountResumen, analisisAsesores, TRAMOS,
     semaforo, insights, valorIndicador, textosLamina,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

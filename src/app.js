@@ -58,6 +58,14 @@
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); procesarArchivos([...e.dataTransfer.files]); });
   inp.addEventListener('change', () => { procesarArchivos([...inp.files]); inp.value = ''; });
+  // Recuadro de análisis por asesor: campaña y mes los elige el usuario
+  const dropA = $('#dropAses'), inpA = $('#archivosAses');
+  const opcAses = () => ({ campana: $('#asesCamp').value, mes: $('#asesMes').value });
+  dropA.addEventListener('click', (e) => { if (e.target !== inpA) inpA.click(); });
+  dropA.addEventListener('dragover', (e) => { e.preventDefault(); dropA.classList.add('over'); });
+  dropA.addEventListener('dragleave', () => dropA.classList.remove('over'));
+  dropA.addEventListener('drop', (e) => { e.preventDefault(); dropA.classList.remove('over'); procesarArchivos([...e.dataTransfer.files], null, opcAses()); });
+  inpA.addEventListener('change', () => { procesarArchivos([...inpA.files], null, opcAses()); inpA.value = ''; });
   // Recuadros de oportunidades: el tipo (CT / Repetidor / Docsis) lo define el recuadro
   document.querySelectorAll('.drop.opp').forEach((z) => {
     const i = z.querySelector('input'), of = z.dataset.oferta;
@@ -83,17 +91,21 @@
       fr.readAsArrayBuffer(f);
     });
   }
-  async function procesarArchivos(files, oferta) {
+  async function procesarArchivos(files, oferta, ases) {
     const out = [];
     for (const f of files) {
       try {
         const r = MDY.interpretarLibro(await leerArchivo(f));
         if (r.tipo === 'desconocido') out.push({ f: f.name, ok: false, t: r.error });
+        else if (r.tipo === 'asesores' && !ases) out.push({ f: f.name, ok: false, t: 'Es un reporte por asesor: suéltalo en el recuadro "Análisis por asesor" eligiendo campaña y mes.' });
+        else if (r.tipo !== 'asesores' && ases) out.push({ f: f.name, ok: false, t: 'No es un reporte por asesor: suéltalo en el recuadro que corresponde.' });
+        else if (r.tipo === 'asesores' && !ases.mes) out.push({ f: f.name, ok: false, t: 'Elige el mes del reporte antes de cargarlo.' });
         else if (r.tipo === 'oportunidades' && !oferta) out.push({ f: f.name, ok: false, t: 'Es un reporte de oportunidades: suéltalo en su recuadro (CT, Repetidor o Docsis).' });
         else if (r.tipo === 'oportunidades' && oferta && r.formato && r.formato !== oferta) out.push({ f: f.name, ok: false, t: `Este archivo tiene formato de ${MDY.OFERTAS[r.formato].fila}: suéltalo en ese recuadro.` });
         else if (r.tipo !== 'oportunidades' && oferta) out.push({ f: f.name, ok: false, t: 'No es un reporte de oportunidades: suéltalo en el recuadro de operación y rellamadas.' });
         else {
           if (oferta) r.oferta = oferta;
+          if (ases) { r.campana = r.campana || ases.campana; r.mes = r.mes || ases.mes; r.resumen = `${MDY.CAMPANAS[r.campana].nombre} · ${U.mesLargo(r.mes)} · ${r.resumen}`; }
           MDY.incorporar(estado, r, f.name);
           out.push({ f: f.name, ok: true, t: oferta ? `${MDY.OFERTAS[oferta].fila} · ${r.resumen.replace(/^Oportunidades · /, '')}` : r.resumen });
         }
@@ -107,6 +119,7 @@
   }
 
   function pintarCarga() {
+    if (!$('#asesMes').value) $('#asesMes').value = estado.corte.mes || new Date().toISOString().slice(0, 7);
     const meses = MDY.mesesDisponibles(estado);
     const ult = (obj) => { const k = Object.keys(obj).sort(); return k.length ? k[k.length - 1] : null; };
     $('#estadoDatos').innerHTML = `<div class="estado-datos">${CAMPS.map((c) => {
@@ -117,6 +130,7 @@
         ${li('Operación mensual', um && `hasta ${U.mesLabel(um)} (${Object.keys(d.mensual).length} meses)`)}
         ${li('Operación diaria', ud && `hasta ${U.ddmmyyyy(ud)}`)}
         ${li('Rellamadas (diario)', ur && `hasta ${U.ddmmyyyy(ur)}`)}
+        ${li('Análisis por asesor', [['asesorRell', '% Rell'], ['asesorTmg', 'TMG']].filter(([k]) => Object.keys(d[k] || {}).length).map(([k, n]) => `${n}: ${Object.keys(d[k]).sort().map(U.mesLabel).join(', ')}`).join(' · '))}
         ${li('Rellamadas (mensual)', Object.keys(d.rellM || {}).length && Object.keys(d.rellM).sort().map(U.mesLabel).join(', '))}
         ${MDY.TIPOS_OFERTA.map((t) => li(MDY.OFERTAS[t].fila, Object.keys(d[t] || {}).length && Object.keys(d[t]).sort().map(U.mesLabel).join(', '))).join('')}
         ${li('Retención (manual)', Object.keys(estado.manual.retencion[c] || {}).length && Object.keys(estado.manual.retencion[c]).sort().map(U.mesLabel).join(', '))}
@@ -421,13 +435,13 @@
       for (const ind of MDY.INDICADORES) {
         const t = MDY.textosLamina(vista, mes, c, ind.id);
         const clave = `${c}.${ind.id}`;
-        const datos = ind.id === 'nsdiario' ? MDY.opsDiasMes(vista, c, mes).length > 0 : /det$/.test(ind.id) && ind.id !== 'nsdiario' ? !!MDY.ctMes(vista, c, mes, ind.id.replace(/det$/, '')) : DECK.tieneDatos(vista, mes, c, ind.id);
+        const datos = ind.id === 'nsdiario' ? MDY.opsDiasMes(vista, c, mes).length > 0 : ind.id === 'tmgases' || ind.id === 'rellases' ? !!MDY.analisisAsesores(vista, c, mes, ind.id === 'tmgases' ? 'tmg' : 'rell') : /det$/.test(ind.id) && ind.id !== 'nsdiario' ? !!MDY.ctMes(vista, c, mes, ind.id.replace(/det$/, '')) : DECK.tieneDatos(vista, mes, c, ind.id);
         const v = MDY.valorIndicador(vista, c, ind.id, mes);
         const sem = t.semaforo || MDY.semaforo(ind.id, v, vista, c, mes);
         const cab = `<div class="cab"><div class="tit"><small>${MDY.CAMPANAS[c].kicker}</small>${ind.nombre} ${sem ? `<span class="pill ${sem}">${sem}</span>` : ''}</div>
           <label class="check"><input type="checkbox" data-incluir="${clave}" ${t.incluir ? 'checked' : ''} ${datos ? '' : 'disabled'}> Incluir lámina</label></div>`;
         if (!datos) {
-          const falta = { ns: 'el reporte de operación', tmg: 'el reporte de operación', nsdiario: 'el reporte diario de operación', rell: 'el reporte de rellamadas', ct: 'el reporte de oportunidades CT', ctdet: 'el reporte de oportunidades CT', rep: 'el reporte de oportunidades Repetidor', repdet: 'el reporte de oportunidades Repetidor', docsis: 'el reporte de oportunidades Docsis', docsisdet: 'el reporte de oportunidades Docsis', ret: 'el registro manual de retención', hc: 'el registro manual de headcount' }[ind.id];
+          const falta = { ns: 'el reporte de operación', tmg: 'el reporte de operación', nsdiario: 'el reporte diario de operación', rell: 'el reporte de rellamadas', tmgases: 'el reporte de TMG por asesor', rellases: 'el reporte de % rellamada por asesor', ct: 'el reporte de oportunidades CT', ctdet: 'el reporte de oportunidades CT', rep: 'el reporte de oportunidades Repetidor', repdet: 'el reporte de oportunidades Repetidor', docsis: 'el reporte de oportunidades Docsis', docsisdet: 'el reporte de oportunidades Docsis', ret: 'el registro manual de retención', hc: 'el registro manual de headcount' }[ind.id];
           html += `<div class="lam">${cab}<div class="cuerpo" style="grid-template-columns:1fr"><span class="muted">Sin datos para ${U.mesLargo(mes)}: falta ${falta}. La lámina no se generará.</span></div></div>`;
           continue;
         }

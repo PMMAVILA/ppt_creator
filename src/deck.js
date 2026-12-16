@@ -430,6 +430,94 @@
     pie(s, pieTxt);
   }
 
+  /* ------------------------------ análisis por asesor (TMG / % Rellamada) ------------------------------ */
+  const titulo = (t) => String(t || '').toLowerCase().replace(/(^|\s)\S/g, (x) => x.toUpperCase());
+  function laminasAsesores(pptx, estado, mes, camp, ind, pieTxt) {
+    const a = MDY.analisisAsesores(estado, camp, mes, ind);
+    if (!a) return;
+    const K = MDY.CAMPANAS[camp].kicker;
+    const nombreInd = ind === 'rell' ? '% Rellamada' : 'TMG';
+    const f = (v) => (v == null ? '—' : ind === 'rell' ? U.pct(v, 1) : String(Math.round(v)));
+    const fd = (v) => (v == null ? '—' : ind === 'rell' ? U.pp(v, 1) : U.signo(v, 0, ' s'));
+    const semOk = (v) => (v == null ? null : v <= a.obj ? SEMAF.VERDE : v <= a.obj * (ind === 'rell' ? 1.15 : 1.15) ? SEMAF.AMBAR : SEMAF.ROJO);
+    const nSem = Math.min(2, a.semanas.length);
+    const semIdx = a.semanas.map((_, i) => i).slice(-nSem);
+
+    // Gráfico de líneas con varias series + objetivo (escala compatible con Google Slides)
+    const { k: kEsc, fmt: fmtEsc } = escala(ind === 'rell' ? '0.0%' : '#,##0');
+    const rangoEje = (vals) => (ind === 'rell' ? rangoPct(vals, a.obj) : rangoNum(vals, a.obj));
+    const lineas = (s, box, series, colores, etiquetaSize = 8) => {
+      marco(s, box.x, box.y, box.w, box.h);
+      const tipos = series.map((se, i) => ({
+        type: pptx.ChartType.line, data: [{ name: se.nombre, labels: a.semanas, values: se.valores.map((v) => redondear(v, kEsc)) }],
+        options: { chartColors: [colores[i % colores.length]], showValue: true, dataLabelPosition: 't', dataLabelFontSize: etiquetaSize, dataLabelColor: C.texto, lineDataSymbol: 'circle' },
+      }));
+      tipos.push({ type: pptx.ChartType.line, data: [{ name: 'Objetivo', labels: a.semanas, values: a.semanas.map(() => redondear(a.obj, kEsc)) }], options: { chartColors: [C.objetivo], showValue: false, lineDataSymbol: 'none', lineSize: 1.5 } });
+      const opts = opcionesLinea(fmtEsc, { x: box.x + 0.05, y: box.y + 0.05, w: box.w - 0.1, h: box.h - 0.1 });
+      const r = rangoEje(series.flatMap((se) => se.valores));
+      if (r) { opts.valAxisMinVal = r.min * kEsc; opts.valAxisMaxVal = r.max * kEsc; }
+      s.addChart(tipos, opts);
+    };
+    const notaObj = `Objetivo ${ind === 'rell' ? '≤ ' + U.pct(a.obj, 0) : U.seg(a.obj)}`;
+
+    // ---- Lámina 1: por supervisor, Top 5 de mayor impacto + avance semanal del equipo
+    const sups = a.sups;
+    for (let p = 0; p < sups.length; p += 2) {
+      const s = pptx.addSlide();
+      cabecera(s, K, `${nombreInd} · Top 5 de mayor impacto y avance por supervisor`);
+      sups.slice(p, p + 2).forEach((g, i) => {
+        const x = i === 0 ? 0.5 : 6.83, y = 1.12;
+        s.addText([
+          { text: titulo(g.sup), options: { bold: true, color: C.verde } },
+          { text: `   ·   ${g.agentes.length} asesores   ·   promedio del equipo ${f(g.prom)}`, options: { color: C.gris } },
+        ], { x, y, w: 6.0, h: 0.3, fontFace: FONT, fontSize: 10.5, margin: 0, isTextBox: true });
+        const h = (t, al = 'center') => ({ text: t, options: { bold: true, color: C.blanco, fill: { color: C.verde }, align: al } });
+        const rows = [[h('#'), h('Asesor', 'left'), h('Antigüedad'), ...semIdx.map((j) => h(a.semanas[j])), h('Avance'), h('Mes')]];
+        if (!g.top.length) rows.push([{ text: 'Ningún asesor sobre el objetivo', options: { colspan: 5 + nSem, align: 'center', color: C.verdeT, bold: true } }]);
+        g.top.forEach((ag, n) => {
+          const st = semOk(ag.prom);
+          const mejora = ag.avance == null ? null : ag.avance < 0;
+          rows.push([
+            { text: String(n + 1), options: { align: 'center' } },
+            { text: titulo(ag.nombre) },
+            { text: ag.ant, options: { align: 'center', color: C.gris } },
+            ...semIdx.map((j) => ({ text: f(ag.semanas[j]), options: { align: 'center' } })),
+            { text: fd(ag.avance), options: { align: 'center', bold: true, color: mejora == null ? C.gris : mejora ? C.verdeT : C.rojoT } },
+            { text: f(ag.prom), options: { align: 'center', bold: true, color: st ? st.t : C.texto, fill: st ? { color: st.f } : undefined } },
+          ]);
+        });
+        const colW = [0.3, 2.15, 1.0, ...semIdx.map(() => 0.62), 0.66, 0.66];
+        const kW = 6.0 / colW.reduce((u, v) => u + v, 0);
+        s.addTable(rows, { x, y: y + 0.34, w: 6.0, colW: colW.map((c) => c * kW), rowH: 0.3, fontFace: FONT, fontSize: 8.5, color: C.texto, border: { type: 'solid', pt: 0.5, color: C.borde }, valign: 'middle', margin: 0.03 });
+        leyenda(s, 3.42, `Avance semanal del equipo (promedio de sus ${g.agentes.length} asesores)`, x, 6.0);
+        lineas(s, { x, y: 3.7, w: 6.0, h: 2.95 }, [{ nombre: titulo(g.sup), valores: g.semanas }], [i === 0 ? C.verde : '2E6DA4'], 9);
+      });
+      s.addText(`${notaObj}. Impacto = desvío sobre el objetivo × días con atención (el reporte no trae volúmenes). Avance = última semana vs la anterior (${ind === 'rell' ? 'pp' : 's'}); en verde si mejora.`,
+        { x: 0.5, y: 6.78, w: 12.33, h: 0.3, fontFace: FONT, fontSize: 8, italic: true, color: C.gris, margin: 0, isTextBox: true });
+      pie(s, pieTxt);
+    }
+
+    // ---- Lámina 2: vista por antigüedad
+    const s = pptx.addSlide();
+    cabecera(s, K, `${nombreInd} · Vista por antigüedad`);
+    leyenda(s, 1.1, 'Avance semanal por antigüedad (promedio por asesor según su antigüedad actual)', 0.5, 6.2);
+    lineas(s, { x: 0.5, y: 1.4, w: 6.0, h: 5.25 }, a.tramos.map((t) => ({ nombre: t.tramo, valores: t.semanas })), [C.verde, '2E6DA4', 'D4881C', '7D3C98', 'B8456B', C.gris]);
+    leyenda(s, 1.1, `${nombreInd} promedio por antigüedad`, 6.83, 6);
+    graficoBarras(pptx, s, { x: 6.83, y: 1.4, w: 6.0, h: 2.75 }, a.tramos.map((t) => t.tramo), [{ nombre: nombreInd, valores: a.tramos.map((t) => t.prom) }], ind === 'rell' ? '0.0%' : '#,##0', [C.verde], { valAxisMinVal: 0 });
+    const h = (t, al = 'center') => ({ text: t, options: { bold: true, color: C.blanco, fill: { color: C.verde }, align: al } });
+    const rows = [[h('Antigüedad', 'left'), h('Asesores'), h(`${nombreInd} prom.`), h('Sobre objetivo')]];
+    for (const t of a.tramos) {
+      const st = semOk(t.prom);
+      rows.push([{ text: t.tramo }, { text: String(t.asesores), options: { align: 'center' } },
+        { text: f(t.prom), options: { align: 'center', bold: true, color: st ? st.t : C.texto, fill: st ? { color: st.f } : undefined } },
+        { text: `${t.sobreObj} de ${t.asesores}`, options: { align: 'center' } }]);
+    }
+    s.addTable(rows, { x: 6.83, y: 4.35, w: 6.0, colW: [2.0, 1.0, 1.5, 1.5], rowH: Math.min(0.32, 2.2 / rows.length), fontFace: FONT, fontSize: 9.5, color: C.texto, border: { type: 'solid', pt: 0.5, color: C.borde }, valign: 'middle', margin: 0.03 });
+    s.addText(`${notaObj} · información diaria hasta el día ${a.ultimoDia} · ${a.agentes.length} asesores`,
+      { x: 0.5, y: 6.78, w: 12.33, h: 0.3, fontFace: FONT, fontSize: 8, italic: true, color: C.gris, margin: 0, isTextBox: true });
+    pie(s, pieTxt);
+  }
+
   function laminaCTDetalle(pptx, estado, mes, camp, pieTxt, tipo = 'ct') {
     const a = MDY.ctMes(estado, camp, mes, tipo);
     if (!a) return;
@@ -515,6 +603,7 @@
       if (!on(camp)) continue;
       laminaSeparador(pptx, assets, camp);
       for (const ind of MDY.INDICADORES) {
+        if (ind.id === 'tmgases' || ind.id === 'rellases') { if (MDY.textosLamina(estado, mes, camp, ind.id).incluir) laminasAsesores(pptx, estado, mes, camp, ind.id === 'tmgases' ? 'tmg' : 'rell', pieTxt); continue; }
         if (ind.id === 'nsdiario') { if (MDY.textosLamina(estado, mes, camp, 'nsdiario').incluir) laminaNSDiario(pptx, estado, mes, camp, pieTxt); continue; }
         if (/det$/.test(ind.id) && ind.id !== 'nsdiario') { const t = ind.id.replace(/det$/, ''); if (MDY.textosLamina(estado, mes, camp, ind.id).incluir) laminaCTDetalle(pptx, estado, mes, camp, pieTxt, t); continue; }
         if (!tieneDatos(estado, mes, camp, ind.id)) continue;

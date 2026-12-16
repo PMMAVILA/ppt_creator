@@ -4,7 +4,8 @@ const path = require('path');
 (async () => {
   // Los reportes de oportunidades se pasan con prefijo: ct:archivo.xlsx, rep:archivo.xlsx, docsis:archivo.xlsx
   const out = process.argv[2]; const args = process.argv.slice(3);
-  const files = args.filter((a) => !/^(ct|rep|docsis):/.test(a));
+  const files = args.filter((a) => !/^(ct|rep|docsis|ases):/.test(a));
+  const ases = args.filter((a) => /^ases:/.test(a)).map((a) => a.slice(5));
   const opp = args.filter((a) => /^(ct|rep|docsis):/.test(a)).map((a) => a.split(/:(.+)/));
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1360, height: 900 } });
@@ -23,6 +24,14 @@ const path = require('path');
     await page.waitForSelector('#resultadoCarga table');
     console.log(`[recuadro ${of}]`);
     console.log((await page.innerText('#resultadoCarga')).trim());
+  }
+  if (ases.length) {
+    await page.selectOption('#asesCamp', process.env.ASES_CAMP || 'premium');
+    await page.fill('#asesMes', process.env.ASES_MES || '2026-12');
+    await page.evaluate(() => { document.querySelector('#resultadoCarga').innerHTML = ''; });
+    await page.setInputFiles('#archivosAses', ases);
+    await page.waitForSelector('#resultadoCarga table');
+    console.log('[recuadro asesores]'); console.log((await page.innerText('#resultadoCarga')).trim());
   }
   await page.screenshot({ path: out + '/ui1.png', fullPage: true });
   // Manual: retención

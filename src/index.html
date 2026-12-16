@@ -46,6 +46,13 @@
         <div class="drop opp" data-oferta="rep"><p><b>Oportunidades Repetidor</b></p><p class="muted">Suelta o haz clic</p><input type="file" multiple accept=".xlsx,.xls" style="display:none"></div>
         <div class="drop opp" data-oferta="docsis"><p><b>Oportunidades Docsis</b></p><p class="muted">Suelta o haz clic</p><input type="file" multiple accept=".xlsx,.xls" style="display:none"></div>
       </div>
+      <h2 style="margin-top:22px">3. Análisis por asesor (% Rellamada y TMG)</h2>
+      <p class="ayuda">Reportes diarios por asesor (supervisor, antigüedad y valor del día). No indican campaña ni mes, así que elígelos antes de soltar los archivos. Puedes soltar el de rellamada y el de TMG juntos.</p>
+      <div class="fila" style="margin-bottom:10px">
+        <label>Campaña <select id="asesCamp"><option value="premium">Premium</option><option value="fullclaro">Full Claro</option></select></label>
+        <label>Mes <input type="month" id="asesMes"></label>
+      </div>
+      <div class="drop" id="dropAses"><p><b>Suelta aquí los reportes por asesor</b> o haz clic para buscarlos</p><p class="muted">% Rell. as. · TMG por agente</p><input type="file" id="archivosAses" multiple accept=".xlsx,.xls" style="display:none"></div>
       <div id="resultadoCarga" style="margin-top:14px"></div>
     </div>
     <div class="card">
