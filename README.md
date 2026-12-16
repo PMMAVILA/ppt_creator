@@ -52,6 +52,7 @@ Mismo contenido, sin internet ni Claude; los datos no salen de tu computadora:
    | Operación mensual (Premium / Full Claro) | Columna `Periodo` + `NS` |
    | Operación diaria del mes en curso | Columna `Fecha` + `NS` |
    | Rellamadas (mes cerrado y mes en curso) | Columna `FECHA - Día` + `Rellamadas` |
+   | Rellamadas mensual (% Rell D+1, TNPS y objetivo) | Columna `Periodo` + `% Rell d+1 + intentos` |
 
    Los reportes de **oportunidades** (CT, Repetidor y Docsis) tienen el mismo formato y a veces el mismo nombre, por eso cada uno se suelta en **su propio recuadro**. La herramienta reconoce el formato por sus columnas propias (Repetidor: `customer_para_prestamo`; Docsis: `customer_aplica_docsis`, `estado_sot`) y avisa si un archivo cae en el recuadro equivocado. Cada tipo genera su lámina de aprovechamiento, su lámina de detalle (asesores, franjas, motivos) y su fila en el Resumen Ejecutivo.
 

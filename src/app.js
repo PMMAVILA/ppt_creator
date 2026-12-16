@@ -116,7 +116,8 @@
       return `<div class="chip"><b>${MDY.CAMPANAS[c].nombre}</b>
         ${li('Operación mensual', um && `hasta ${U.mesLabel(um)} (${Object.keys(d.mensual).length} meses)`)}
         ${li('Operación diaria', ud && `hasta ${U.ddmmyyyy(ud)}`)}
-        ${li('Rellamadas', ur && `hasta ${U.ddmmyyyy(ur)}`)}
+        ${li('Rellamadas (diario)', ur && `hasta ${U.ddmmyyyy(ur)}`)}
+        ${li('Rellamadas (mensual)', Object.keys(d.rellM || {}).length && Object.keys(d.rellM).sort().map(U.mesLabel).join(', '))}
         ${MDY.TIPOS_OFERTA.map((t) => li(MDY.OFERTAS[t].fila, Object.keys(d[t] || {}).length && Object.keys(d[t]).sort().map(U.mesLabel).join(', '))).join('')}
         ${li('Retención (manual)', Object.keys(estado.manual.retencion[c] || {}).length && Object.keys(estado.manual.retencion[c]).sort().map(U.mesLabel).join(', '))}
         ${li('Headcount (manual)', estado.manual.headcount[c].operadores != null && `${estado.manual.headcount[c].operadores} operadores`)}
@@ -361,7 +362,7 @@
     const k = (et, v) => `<div class="k"><span>${et}</span><b>${v}</b></div>`;
     if (ind === 'ns') { const m = MDY.opsMes(vista, c, mes); return k('NS mensual', U.pct(m && m.ns, 2)) + k('Objetivo', U.pct(o.ns, 0)); }
     if (ind === 'tmg') { const m = MDY.opsMes(vista, c, mes); return k('TMG mensual', m ? Math.round(m.tmg) + ' s' : 's/d') + k('Objetivo', o.tmg[c] + ' s'); }
-    if (ind === 'rell') { const r = MDY.rellMes(vista, c, mes); return k('Rellamada mensual', U.pct(r && r.pct, 2)) + k('Objetivo', '≤ ' + U.pct(o.rell, 0)); }
+    if (ind === 'rell') { const r = MDY.rellMes(vista, c, mes); return k('Rellamada mensual', U.pct(r && r.pct, 2)) + k('Objetivo', '≤ ' + U.pct(MDY.objetivoRell(vista, c, mes), 0)) + (r && r.tnps != null ? k('TNPS', U.pct(r.tnps, 1)) : ''); }
     if (MDY.OFERTAS[ind]) { const a = MDY.ctMes(vista, c, mes, ind); return k('Aprovechamiento', a ? U.pct(a.c / a.g) : 's/d') + k('Aprov. / Generadas', a ? `${a.c} / ${a.g}` : 's/d'); }
     if (ind === 'ret') { const s = MDY.retencionSerie(vista, c, mes, 1); return k('Retención', s.length ? U.pct(s[0].ret) : 's/d') + k('Objetivo', U.pct(o.ret, 0)); }
     if (ind === 'hc') { const h = MDY.headcountResumen(vista, c); return k('Staff actual', h.operadores != null ? h.operadores + ' operadores' : 's/d') + k('Cumplimiento', h.cumpl != null ? U.pct(h.cumpl) : 's/d'); }
@@ -409,7 +410,7 @@
       <div class="cuerpo" style="grid-template-columns:1fr">
         <table class="t"><tr><th>Indicador</th>${CAMPS.map((c) => `<th class="c">${MDY.CAMPANAS[c].nombre}</th><th class="c">Estado</th>`).join('')}</tr>
         ${[['ns', 'Nivel de Servicio'], ['tmg', 'TMG'], ['rell', '% Rellamada'], ...MDY.TIPOS_OFERTA.map((t) => [t, MDY.OFERTAS[t].fila]), ['ret', 'Tasa de retención']].map(([id, n]) => `<tr><td><b>${n}</b></td>${CAMPS.map((c) => {
-          const v = MDY.valorIndicador(vista, c, id, mes); const t = MDY.textosLamina(vista, mes, c, id); const auto = MDY.semaforo(id, v, estado, c);
+          const v = MDY.valorIndicador(vista, c, id, mes); const t = MDY.textosLamina(vista, mes, c, id); const auto = MDY.semaforo(id, v, vista, c, mes);
           return `<td class="c">${v == null ? 's/d' : id === 'tmg' ? Math.round(v) : U.pct(v)}</td><td class="c"><select data-sem="${c}.${id}"><option value="">Auto${auto ? ': ' + auto : ''}</option>${['VERDE', 'AMBAR', 'ROJO'].map((s) => `<option ${t.semaforo === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td>`;
         }).join('')}</tr>`).join('')}</table>
         <div class="campo" style="margin-top:12px"><div class="et">LO QUE SÍ MEJORÓ ESTA SEMANA <button class="mini" data-restaurar-mejoro>↺ usar sugerencia automática</button></div>
@@ -422,7 +423,7 @@
         const clave = `${c}.${ind.id}`;
         const datos = ind.id === 'nsdiario' ? MDY.opsDiasMes(vista, c, mes).length > 0 : /det$/.test(ind.id) && ind.id !== 'nsdiario' ? !!MDY.ctMes(vista, c, mes, ind.id.replace(/det$/, '')) : DECK.tieneDatos(vista, mes, c, ind.id);
         const v = MDY.valorIndicador(vista, c, ind.id, mes);
-        const sem = t.semaforo || MDY.semaforo(ind.id, v, estado, c);
+        const sem = t.semaforo || MDY.semaforo(ind.id, v, vista, c, mes);
         const cab = `<div class="cab"><div class="tit"><small>${MDY.CAMPANAS[c].kicker}</small>${ind.nombre} ${sem ? `<span class="pill ${sem}">${sem}</span>` : ''}</div>
           <label class="check"><input type="checkbox" data-incluir="${clave}" ${t.incluir ? 'checked' : ''} ${datos ? '' : 'disabled'}> Incluir lámina</label></div>`;
         if (!datos) {

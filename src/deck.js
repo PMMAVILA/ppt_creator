@@ -224,7 +224,7 @@
       for (const camp of ['premium', 'fullclaro']) {
         const v = MDY.valorIndicador(estado, camp, id, mes);
         const t = MDY.textosLamina(estado, mes, camp, id);
-        const sem = t.semaforo || MDY.semaforo(id, v, estado, camp);
+        const sem = t.semaforo || MDY.semaforo(id, v, estado, camp, mes);
         r.push({ text: fmtValor(id, v), options: { align: 'center' } });
         const st = sem ? SEMAF[sem] : null;
         r.push({ text: sem || '—', options: { align: 'center', bold: true, color: st ? st.t : C.gris, fill: { color: st ? st.f : C.blanco } } });
@@ -294,11 +294,12 @@
     } else if (ind === 'rell') {
       cabecera(s, K, '% Rellamada');
       const r = MDY.rellMes(estado, camp, mes);
-      kpi(s, 0.5, 'RELLAMADA MENSUAL', U.pct(r && r.pct, 2)); kpi(s, 3.38, 'OBJETIVO', '≤ ' + U.pct(obj.rell, 0));
+      const objR = MDY.objetivoRell(estado, camp, mes);
+      kpi(s, 0.5, 'RELLAMADA MENSUAL', U.pct(r && r.pct, 2)); kpi(s, 3.38, r && r.tnps != null ? 'OBJETIVO · TNPS' : 'OBJETIVO', '≤ ' + U.pct(objR, 0) + (r && r.tnps != null ? ` · ${U.pct(r.tnps, 1)}` : ''));
       const serie = MDY.rellSerieMensual(estado, camp, mes, 6), sem = MDY.rellSemanas(estado, camp, mes);
       dosGraficos(pptx, s,
-        (p, sl, b) => graficoLinea(p, sl, b, ml(serie), serie.map((x) => x.pct), obj.rell, '% Rellamada', '0.0%', rangoPct(serie.map((x) => x.pct), obj.rell)),
-        { etiquetas: sem, dibujar: (p, sl, b) => graficoLinea(p, sl, b, sem.map((x) => `${x.etiqueta} (${x.rango})`), sem.map((x) => x.pct), obj.rell, '% Rellamada semanal', '0.0%', rangoPct(sem.map((x) => x.pct), obj.rell)) },
+        (p, sl, b) => graficoLinea(p, sl, b, ml(serie), serie.map((x) => x.pct), objR, '% Rellamada', '0.0%', rangoPct(serie.map((x) => x.pct), objR)),
+        { etiquetas: sem, dibujar: (p, sl, b) => graficoLinea(p, sl, b, sem.map((x) => `${x.etiqueta} (${x.rango})`), sem.map((x) => x.pct), objR, '% Rellamada semanal', '0.0%', rangoPct(sem.map((x) => x.pct), objR)) },
         'Evolutivo de rellamada Mensual (%) VS Evolutivo Semanal (%)');
     } else if (MDY.OFERTAS[ind]) {
       const OF = MDY.OFERTAS[ind];

@@ -151,6 +151,7 @@
     if (H[0] === 'PERIODO' && H.includes('NS')) return leerOps(filas, header, filtros, 'mensual');
     if (H[0] === 'FECHA' && H.includes('NS')) return leerOps(filas, header, filtros, 'diario');
     if (H[0].startsWith('FECHA - DIA') && H.includes('RELLAMADAS')) return leerRellamada(filas, header, filtros);
+    if (H[0] === 'PERIODO' && H.some((h) => h.startsWith('% RELL'))) return leerRellamadaMensual(filas, header, filtros);
     return { tipo: 'desconocido', error: 'No reconozco el formato de este archivo.' };
   }
 
@@ -196,6 +197,31 @@
     return {
       tipo: 'rellamada', campana: filtros.campana, mes: filtros.periodo, dias,
       resumen: `${CAMPANAS[filtros.campana].nombre} · Rellamadas · ${mesLargo(filtros.periodo)} (${n} días)`,
+    };
+  }
+
+  // Reporte mensual de rellamadas: Periodo | % Rell d+1 + intentos | TNPS | Objetivo Rellamada | Variación…
+  function leerRellamadaMensual(filas, header, filtros) {
+    const H = header.map(norm);
+    const iP = H.findIndex((h) => h.startsWith('% RELL'));
+    const iT = H.findIndex((h) => h.startsWith('TNPS'));
+    const iO = H.findIndex((h) => h.startsWith('OBJETIVO'));
+    if (!filtros.campana) return { tipo: 'desconocido', error: 'No encontré la campaña en "Filtros aplicados".' };
+    const num_ = (v) => (v == null || v === '' || isNaN(Number(v)) ? null : Number(v));
+    const meses = {};
+    for (let i = 1; i < filas.length; i++) {
+      const r = filas[i];
+      if (!r || r[0] == null) continue;
+      const p = String(r[0]).trim();
+      if (!/^\d{6}$/.test(p)) continue;
+      const pctR = num_(r[iP]);
+      if (pctR == null) continue;
+      meses[`${p.slice(0, 4)}-${p.slice(4)}`] = { pct: pctR, tnps: iT >= 0 ? num_(r[iT]) : null, obj: iO >= 0 ? num_(r[iO]) : null };
+    }
+    const k = Object.keys(meses).sort();
+    return {
+      tipo: 'rellamada_mensual', campana: filtros.campana, meses,
+      resumen: `${CAMPANAS[filtros.campana].nombre} · Rellamadas mensual · ${k.length ? mesLabel(k[0]) + ' a ' + mesLabel(k[k.length - 1]) : 'sin filas'}`,
     };
   }
 
@@ -261,8 +287,8 @@
       version: 1,
       config: JSON.parse(JSON.stringify(CONFIG_DEFECTO)),
       datos: {
-        premium: { mensual: {}, diario: {}, rell: {}, ct: {}, rep: {}, docsis: {} },
-        fullclaro: { mensual: {}, diario: {}, rell: {}, ct: {}, rep: {}, docsis: {} },
+        premium: { mensual: {}, diario: {}, rell: {}, rellM: {}, ct: {}, rep: {}, docsis: {} },
+        fullclaro: { mensual: {}, diario: {}, rell: {}, rellM: {}, ct: {}, rep: {}, docsis: {} },
       },
       cargas: [],
       manual: {
@@ -289,6 +315,8 @@
       // reemplaza el mes completo
       for (const k of Object.keys(d[r.campana].rell)) if (k.startsWith(r.mes)) delete d[r.campana].rell[k];
       Object.assign(d[r.campana].rell, r.dias);
+    } else if (r.tipo === 'rellamada_mensual') {
+      d[r.campana].rellM = Object.assign(d[r.campana].rellM || {}, r.meses);
     } else if (r.tipo === 'oportunidades') {
       if (!OFERTAS[r.oferta]) return false; // la app indica el tipo según el recuadro de carga
       for (const c of Object.keys(r.agg)) for (const m of Object.keys(r.agg[c])) { d[c][r.oferta] = d[c][r.oferta] || {}; d[c][r.oferta][m] = r.agg[c][m]; }
@@ -308,6 +336,7 @@
       Object.keys(d.mensual).forEach((k) => s.add(k));
       Object.keys(d.diario).forEach((k) => s.add(k.slice(0, 7)));
       Object.keys(d.rell).forEach((k) => s.add(k.slice(0, 7)));
+      Object.keys(d.rellM || {}).forEach((k) => s.add(k));
       for (const t of TIPOS_OFERTA) Object.keys(d[t] || {}).forEach((k) => s.add(k));
     }
     return [...s].sort();
@@ -341,6 +370,10 @@
       const ofertas = {};
       for (const [k, v] of Object.entries(d.diario)) if (k <= fechaCorte) diario[k] = v;
       for (const [k, v] of Object.entries(d.rell)) if (k <= fechaCorte) rell[k] = v;
+      const rellM = {};
+      // el valor mensual oficial del mes del corte se usa salvo que el corte deje fuera días cargados
+      const recortaDias = Object.keys(d.rell).some((k) => k.startsWith(mesCorte) && k > fechaCorte);
+      for (const [k, v] of Object.entries(d.rellM || {})) if (k < mesCorte || (k === mesCorte && !recortaDias)) rellM[k] = v;
       const hayDiarioMesCorte = Object.keys(diario).some((k) => k.startsWith(mesCorte));
       for (const [k, v] of Object.entries(d.mensual)) {
         if (k < mesCorte) mensual[k] = v;
@@ -369,7 +402,7 @@
         ct[m] = n;
       }
       }
-      datos[c] = { mensual, diario, rell, ...ofertas };
+      datos[c] = { mensual, diario, rell, rellM, ...ofertas };
     }
     const manual = Object.assign({}, estado.manual, {
       retencion: Object.fromEntries(Object.entries(estado.manual.retencion).map(([c, r]) => [c, Object.fromEntries(Object.entries(r || {}).filter(([m]) => m <= mesCorte))])),
@@ -425,7 +458,19 @@
     return out;
   }
 
+  // Objetivo de rellamada: el del reporte mensual (último disponible hasta el mes), si no el configurado
+  function objetivoRell(estado, camp, mes) {
+    const m = estado.datos[camp].rellM || {};
+    const k = Object.keys(m).filter((x) => x <= mes && m[x].obj != null).sort().pop();
+    return k ? m[k].obj : estado.config.objetivos.rell;
+  }
   function rellMes(estado, camp, mes) {
+    const dias = rellMesDiario(estado, camp, mes);
+    const mm = (estado.datos[camp].rellM || {})[mes];
+    if (mm && mm.pct != null) return { pct: mm.pct, tnps: mm.tnps, obj: mm.obj, rell: dias ? dias.rell : null, aten: dias ? dias.aten : null, dias: dias ? dias.dias : null, fuente: 'mensual' };
+    return dias;
+  }
+  function rellMesDiario(estado, camp, mes) {
     const d = estado.datos[camp].rell;
     let r = 0, a = 0, n = 0;
     for (const k of Object.keys(d)) if (k.startsWith(mes)) { r += d[k].rell; a += d[k].aten; n++; }
@@ -469,12 +514,12 @@
   const mediana = (arr) => { if (!arr.length) return null; const s = [...arr].sort((a, b) => a - b); const h = Math.floor(s.length / 2); return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
 
   /* ------------------------------ semáforo ------------------------------ */
-  function semaforo(tipo, valor, estado, camp) {
+  function semaforo(tipo, valor, estado, camp, mes) {
     if (valor == null) return null;
     const o = estado.config.objetivos, t = estado.config.tolerancia;
     if (tipo === 'ns') return valor >= o.ns ? 'VERDE' : valor >= o.ns - t.ns ? 'AMBAR' : 'ROJO';
     if (tipo === 'tmg') { const obj = o.tmg[camp]; return valor <= obj ? 'VERDE' : valor <= obj * (1 + t.tmg) ? 'AMBAR' : 'ROJO'; }
-    if (tipo === 'rell') return valor <= o.rell ? 'VERDE' : valor <= o.rell + t.rell ? 'AMBAR' : 'ROJO';
+    if (tipo === 'rell') { const ob = mes ? objetivoRell(estado, camp, mes) : o.rell; return valor <= ob ? 'VERDE' : valor <= ob + t.rell ? 'AMBAR' : 'ROJO'; }
     if (OFERTAS[tipo]) { const ob = o[tipo] ?? o.ct, tol = t[tipo] ?? t.ct; return valor >= ob ? 'VERDE' : valor >= ob - tol ? 'AMBAR' : 'ROJO'; }
     if (tipo === 'ret') return valor >= o.ret ? 'VERDE' : valor >= o.ret - t.ret ? 'AMBAR' : 'ROJO';
     return null;
@@ -575,14 +620,18 @@
   }
 
   function insightsRell(estado, camp, mes) {
-    const obj = estado.config.objetivos.rell;
+    const obj = objetivoRell(estado, camp, mes);
     const r = rellMes(estado, camp, mes);
     const prev = rellMes(estado, camp, mesAnterior(mes));
     const sem = rellSemanas(estado, camp, mes);
     const dias = rellDias(estado, camp, mes);
     const origen = [], resultado = [];
     if (!r) return { origen, resultado, sinDatos: true };
-    origen.push(`% Rellamada de ${pct(r.pct)} vs objetivo ≤ ${pct(obj, 0)} (${num(r.rell)} rellamadas sobre ${num(r.aten)} atendidas).`);
+    origen.push(`% Rellamada de ${pct(r.pct)} vs objetivo ≤ ${pct(obj, 0)}${r.rell != null && r.fuente !== 'mensual' ? ` (${num(r.rell)} rellamadas sobre ${num(r.aten)} atendidas)` : ''}.`);
+    if (r.tnps != null) {
+      const tp = prev && prev.tnps != null ? ` (${pp(r.tnps - prev.tnps)} vs ${mesNombre(mesAnterior(mes)).toLowerCase()})` : '';
+      origen.push(`TNPS de ${pct(r.tnps)}${tp}.`);
+    }
     if (dias.length >= 5) {
       const media = r.pct;
       const atip = dias.filter((d) => d.pct > media + 0.08).sort((a, b) => b.pct - a.pct).slice(0, 3);
@@ -747,7 +796,7 @@
   const api = {
     CAMPANAS, OFERTAS, TIPOS_OFERTA, CONFIG_DEFECTO, INDICADORES, MESES, DIAS,
     util: { pct, pp, seg, num, signo, mesLabel, mesLargo, mesNombre, mesAnterior, ddmm, ddmmyyyy, dow, semanaDe, rangoSemana, serialAISO, norm },
-    interpretarLibro, estadoVacio, incorporar, mesesDisponibles, ultimaFechaDatos, recortar,
+    interpretarLibro, estadoVacio, incorporar, mesesDisponibles, ultimaFechaDatos, recortar, objetivoRell,
     opsMes, opsDiasMes, opsSemanas, serieMensual, sumarOps,
     rellMes, rellDias, rellSemanas, rellSerieMensual,
     ctMes, ctSemanas, ctSerieMensual, ctAsesores, mediana,

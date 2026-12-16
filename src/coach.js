@@ -21,8 +21,9 @@
   function fmt(ind, v) { return v == null ? 's/d' : ind === 'tmg' ? U.seg(v) : U.pct(v); }
   function delta(ind, a, b) { return ind === 'tmg' ? U.signo(a - b, 0, ' s') : U.pp(a - b); }
 
-  function objetivo(estado, camp, ind) {
+  function objetivo(estado, camp, ind, mes) {
     const o = estado.config.objetivos;
+    if (ind === 'rell' && mes) return MDY.objetivoRell(estado, camp, mes);
     return ind === 'tmg' ? o.tmg[camp] : o[ind];
   }
 
@@ -35,7 +36,7 @@
     const v = MDY.valorIndicador(estado, camp, ind, mes);
     if (v == null) return null;
     const prev = MDY.valorIndicador(estado, camp, ind, U.mesAnterior(mes));
-    const obj = objetivo(estado, camp, ind);
+    const obj = objetivo(estado, camp, ind, mes);
     const d = DIR[ind];
     const cumple = d > 0 ? v >= obj : v <= obj;
     if (prev == null) return { id: cumple ? 'logro' : 'estable', valor: v, obj, cumple };
@@ -93,7 +94,7 @@
       const dias = MDY.rellDias(estado, camp, mes);
       const cruce = dias.filter((d) => { const op = estado.datos[camp].diario[d.fecha]; return op && d.pct > r.pct + 0.08 && MDY.sumarOps([op]).ns < obj.ns - 0.15; });
       if (cruce.length) add('Atacar el abandono para bajar la rellamada: los picos coinciden con días de NS bajo (clientes que no fueron atendidos y vuelven a llamar).', `Pico(s): ${cruce.map((d) => U.ddmm(d.fecha)).join(', ')}.`);
-      add('Auditoría de rellamadas por motivo en 4 cortes del día y coaching a los asesores con más casos.', `${U.num(r.rell)} rellamadas en el mes.`);
+      add('Auditoría de rellamadas por motivo en 4 cortes del día y coaching a los asesores con más casos.', r.rell != null ? `${U.num(r.rell)} rellamadas en el mes.` : `${U.pct(r.pct)} de rellamada en el mes.`);
       add('Devolución proactiva de llamadas cortadas y contención desde la segunda llamada detectada.', 'Evita la tercera llamada del mismo cliente.');
       const dom = dias.filter((d) => U.dow(d.fecha) === 0);
       if (dom.length) {
@@ -169,6 +170,7 @@
     }
     if (ind === 'rell') {
       const r = MDY.rellMes(estado, camp, mes); if (!r) return null;
+      if (r.rell == null) return `De cada 100 clientes atendidos, ${Math.round(r.pct * 100)} tuvieron que volver a llamar: ${positivo ? 'cada punto que bajamos es un cliente que no repite la molestia.' : 'es esfuerzo doble para ellos y para el equipo.'}`;
       return `${U.num(r.rell)} veces un cliente tuvo que volver a llamar porque su caso no quedó resuelto: ${positivo ? 'cada punto que bajamos es un cliente que no repite la molestia.' : 'es esfuerzo doble para él y para el equipo.'}`;
     }
     if (MDY.OFERTAS[ind]) {
