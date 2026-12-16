@@ -450,13 +450,25 @@
       marco(s, box.x, box.y, box.w, box.h);
       const tipos = series.map((se, i) => ({
         type: pptx.ChartType.line, data: [{ name: se.nombre, labels: a.semanas, values: se.valores.map((v) => redondear(v, kEsc)) }],
-        options: { chartColors: [colores[i % colores.length]], showValue: true, dataLabelPosition: 't', dataLabelFontSize: etiquetaSize, dataLabelColor: C.texto, lineDataSymbol: 'circle' },
+        options: { chartColors: [colores[i % colores.length]], showValue: series.length <= 2, dataLabelPosition: 't', dataLabelFontSize: etiquetaSize, dataLabelColor: C.texto, lineDataSymbol: 'circle' },
       }));
       tipos.push({ type: pptx.ChartType.line, data: [{ name: 'Objetivo', labels: a.semanas, values: a.semanas.map(() => redondear(a.obj, kEsc)) }], options: { chartColors: [C.objetivo], showValue: false, lineDataSymbol: 'none', lineSize: 1.5 } });
       const opts = opcionesLinea(fmtEsc, { x: box.x + 0.05, y: box.y + 0.05, w: box.w - 0.1, h: box.h - 0.1 });
       const r = rangoEje(series.flatMap((se) => se.valores));
       if (r) { opts.valAxisMinVal = r.min * kEsc; opts.valAxisMaxVal = r.max * kEsc; }
       s.addChart(tipos, opts);
+    };
+    const lect = MDY.lecturaAsesores(estado, camp, mes, ind);
+    // Caja de insights ("Lectura") con viñetas
+    const cajaLectura = (s, b, lineasTxt) => {
+      if (!lineasTxt.length) return;
+      s.addShape('roundRect', { x: b.x, y: b.y, w: b.w, h: b.h, fill: { color: C.mejoroF }, line: { color: C.mejoroF, width: 0 }, rectRadius: 0.05 });
+      const total = lineasTxt.reduce((n, t) => n + Math.ceil(t.length / 95), 0) + 1;
+      const tam = total * 0.19 > b.h ? 8.5 : 9.5;
+      s.addText([
+        { text: 'LECTURA', options: { bold: true, color: C.verde, fontSize: 9, breakLine: true } },
+        ...lineasTxt.map((t, i) => ({ text: t, options: { bullet: { indent: 10 }, breakLine: i < lineasTxt.length - 1 } })),
+      ], { x: b.x + 0.12, y: b.y + 0.06, w: b.w - 0.24, h: b.h - 0.1, fontFace: FONT, fontSize: tam, color: C.texto, valign: 'top', margin: 0, isTextBox: true });
     };
     const notaObj = `Objetivo ${ind === 'rell' ? '≤ ' + U.pct(a.obj, 0) : U.seg(a.obj)}`;
 
@@ -490,7 +502,8 @@
         const kW = 6.0 / colW.reduce((u, v) => u + v, 0);
         s.addTable(rows, { x, y: y + 0.34, w: 6.0, colW: colW.map((c) => c * kW), rowH: 0.3, fontFace: FONT, fontSize: 8.5, color: C.texto, border: { type: 'solid', pt: 0.5, color: C.borde }, valign: 'middle', margin: 0.03 });
         leyenda(s, 3.42, `Avance semanal del equipo (promedio de sus ${g.agentes.length} asesores)`, x, 6.0);
-        lineas(s, { x, y: 3.7, w: 6.0, h: 2.95 }, [{ nombre: titulo(g.sup), valores: g.semanas }], [i === 0 ? C.verde : '2E6DA4'], 9);
+        lineas(s, { x, y: 3.7, w: 6.0, h: 1.75 }, [{ nombre: titulo(g.sup), valores: g.semanas }], [i === 0 ? C.verde : '2E6DA4'], 9);
+        cajaLectura(s, { x, y: 5.52, w: 6.0, h: 1.2 }, (lect && lect.porSup[g.sup]) || []);
       });
       s.addText(`${notaObj}. Impacto = desvío sobre el objetivo × días con atención (el reporte no trae volúmenes). Avance = última semana vs la anterior (${ind === 'rell' ? 'pp' : 's'}); en verde si mejora.`,
         { x: 0.5, y: 6.78, w: 12.33, h: 0.3, fontFace: FONT, fontSize: 8, italic: true, color: C.gris, margin: 0, isTextBox: true });
@@ -501,7 +514,8 @@
     const s = pptx.addSlide();
     cabecera(s, K, `${nombreInd} · Vista por antigüedad`);
     leyenda(s, 1.1, 'Avance semanal por antigüedad (promedio por asesor según su antigüedad actual)', 0.5, 6.2);
-    lineas(s, { x: 0.5, y: 1.4, w: 6.0, h: 5.25 }, a.tramos.map((t) => ({ nombre: t.tramo, valores: t.semanas })), [C.verde, '2E6DA4', 'D4881C', '7D3C98', 'B8456B', C.gris]);
+    lineas(s, { x: 0.5, y: 1.4, w: 6.0, h: 3.55 }, a.tramos.map((t) => ({ nombre: t.tramo, valores: t.semanas })), [C.verde, '2E6DA4', 'D4881C', '7D3C98', 'B8456B', C.gris]);
+    cajaLectura(s, { x: 0.5, y: 5.08, w: 6.0, h: 1.64 }, (lect && lect.antig) || []);
     leyenda(s, 1.1, `${nombreInd} promedio por antigüedad`, 6.83, 6);
     graficoBarras(pptx, s, { x: 6.83, y: 1.4, w: 6.0, h: 2.75 }, a.tramos.map((t) => t.tramo), [{ nombre: nombreInd, valores: a.tramos.map((t) => t.prom) }], ind === 'rell' ? '0.0%' : '#,##0', [C.verde], { valAxisMinVal: 0 });
     const h = (t, al = 'center') => ({ text: t, options: { bold: true, color: C.blanco, fill: { color: C.verde }, align: al } });

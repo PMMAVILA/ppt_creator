@@ -691,6 +691,57 @@
     });
     return { ind, obj, semanas: semanas.map((s) => `Sem ${s}`), agentes, sups, tramos, ultimoDia: Math.max(...regs.map((x) => x[0])) };
   }
+  /** Lectura automática de las láminas por asesor: por supervisor y por antigüedad. */
+  function lecturaAsesores(estado, camp, mes, ind) {
+    const a = analisisAsesores(estado, camp, mes, ind);
+    if (!a) return null;
+    const f = (v) => (ind === 'rell' ? pct(v) : seg(v));
+    const fd = (v) => (ind === 'rell' ? pp(v) : signo(v, 0, ' s'));
+    const corto = (n) => n.toLowerCase().replace(/(^|\s)\S/g, (x) => x.toUpperCase()).split(' ').slice(0, 2).join(' ');
+    const lista = (arr) => arr.map((x) => `${corto(x.nombre)} (${fd(x.avance)})`).join(', ');
+    const porSup = {};
+    for (const g of a.sups) {
+      const l = [];
+      const sobre = g.agentes.filter((x) => x.prom > a.obj);
+      const sv = g.semanas.filter((v) => v != null);
+      const dSem = sv.length >= 2 ? sv[sv.length - 1] - sv[sv.length - 2] : null;
+      l.push(`${sobre.length} de ${g.agentes.length} asesores fuera del objetivo; equipo en ${f(g.prom)}${dSem != null ? ` (${fd(dSem)} en la última semana, ${dSem < 0 ? 'mejora' : dSem > 0 ? 'empeora' : 'estable'})` : ''}.`);
+      const impTot = g.agentes.reduce((x, y) => x + y.impacto, 0);
+      if (g.top.length >= 2 && impTot > 0) {
+        const top3 = g.top.slice(0, 3).reduce((x, y) => x + y.impacto, 0);
+        l.push(`El top ${Math.min(3, g.top.length)} concentra el ${pct(top3 / impTot, 0)} del desvío del equipo: foco en ${g.top.slice(0, 3).map((x) => corto(x.nombre)).join(', ')}.`);
+      }
+      const mejoran = g.agentes.filter((x) => x.avance != null && x.avance < 0 && x.prom > a.obj).sort((x, y) => x.avance - y.avance).slice(0, 2);
+      const empeoran = g.agentes.filter((x) => x.avance != null && x.avance > 0).sort((x, y) => y.avance - x.avance).slice(0, 2);
+      if (mejoran.length) l.push(`Mejoran: ${lista(mejoran)}.`);
+      if (empeoran.length) l.push(`Retroceden: ${lista(empeoran)}.`);
+      if (!sobre.length) l.push('Todo el equipo cumple el objetivo: sostener y replicar prácticas.');
+      porSup[g.sup] = l;
+    }
+    const antig = [];
+    const tr = a.tramos.filter((t) => t.prom != null);
+    if (tr.length >= 2) {
+      const peor = [...tr].sort((x, y) => y.prom - x.prom)[0], mejor = [...tr].sort((x, y) => x.prom - y.prom)[0];
+      antig.push(`Brecha por antigüedad: ${peor.tramo} en ${f(peor.prom)} vs ${mejor.tramo} en ${f(mejor.prom)} (${fd(peor.prom - mejor.prom)}).`);
+      const nuevo = tr.find((t) => /^00-01/.test(t.tramo));
+      if (nuevo) {
+        const sv = nuevo.semanas.filter((v) => v != null);
+        const d = sv.length >= 2 ? sv[sv.length - 1] - sv[sv.length - 2] : null;
+        antig.push(`Nuevo ingreso (00-01 mes, ${nuevo.asesores} asesores): ${f(nuevo.prom)}${d != null ? `, ${d < 0 ? 'mejorando' : 'empeorando'} ${fd(d)} en la última semana` : ''}${nuevo.prom > a.obj ? ' — requiere acompañamiento' : ''}.`);
+      }
+      const conAvance = tr.map((t) => { const sv = t.semanas.filter((v) => v != null); return { t, d: sv.length >= 2 ? sv[sv.length - 1] - sv[sv.length - 2] : null }; }).filter((x) => x.d != null);
+      if (conAvance.length) {
+        const m = [...conAvance].sort((x, y) => x.d - y.d)[0];
+        if (m.d < 0) antig.push(`Mayor mejora semanal: ${m.t.tramo} (${fd(m.d)}).`);
+        const e = [...conAvance].sort((x, y) => y.d - x.d)[0];
+        if (e.d > 0) antig.push(`Mayor retroceso semanal: ${e.t.tramo} (${fd(e.d)}).`);
+      }
+      const exp = tr.filter((t) => /^(06-12|12)/.test(t.tramo) && t.prom > a.obj);
+      if (exp.length) antig.push(`La desviación no es solo de nuevos: ${exp.map((t) => t.tramo).join(' y ')} también está${exp.length > 1 ? 'n' : ''} fuera del objetivo (tema de proceso, no solo de curva de aprendizaje).`);
+    }
+    return { porSup, antig };
+  }
+
   function insightsAsesores(estado, camp, mes, ind) {
     const a = analisisAsesores(estado, camp, mes, ind);
     if (!a) return [];
@@ -921,7 +972,7 @@
     opsMes, opsDiasMes, opsSemanas, serieMensual, sumarOps,
     rellMes, rellDias, rellSemanas, rellSerieMensual,
     ctMes, ctSemanas, ctSerieMensual, ctAsesores, mediana,
-    retencionSerie, headcountResumen, analisisAsesores, TRAMOS,
+    retencionSerie, headcountResumen, analisisAsesores, lecturaAsesores, TRAMOS,
     semaforo, insights, valorIndicador, textosLamina,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

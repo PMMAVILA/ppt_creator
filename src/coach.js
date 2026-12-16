@@ -57,6 +57,10 @@
 
   /* ------------------------------ acciones sugeridas ------------------------------ */
   function accionesSugeridas(estado, camp, ind, mes) {
+    const base = accionesBase(estado, camp, ind, mes);
+    return ind === 'tmg' || ind === 'rell' ? [...base, ...accionesAsesores(estado, camp, mes, ind)] : base;
+  }
+  function accionesBase(estado, camp, ind, mes) {
     const out = [];
     const add = (texto, porque) => out.push({ texto, porque });
     const obj = estado.config.objetivos;
@@ -135,6 +139,20 @@
       if (pend.length) add('Asignar responsable y fecha a los movimientos pendientes y revisarlos en el próximo corte.', `${pend.length} movimiento(s) sin cerrar.`);
       if (h.vac > 0) add(`Presentar plan de staffing para cubrir ${U.num(h.vac, 1)} FTE de vacante.`, `Cumplimiento ${U.pct(h.cumpl)}.`);
     }
+    return out;
+  }
+
+  // Acciones basadas en el análisis por asesor (TMG / Rellamada)
+  function accionesAsesores(estado, camp, mes, ind) {
+    const a = MDY.analisisAsesores(estado, camp, mes, ind);
+    if (!a) return [];
+    const out = [];
+    const corto = (n) => n.toLowerCase().replace(/(^|\s)\S/g, (x) => x.toUpperCase()).split(' ').slice(0, 2).join(' ');
+    for (const g of a.sups) if (g.top.length) out.push({ texto: `Coaching 1 a 1 con meta semanal (equipo ${corto(g.sup)}): ${g.top.slice(0, 3).map((x) => corto(x.nombre)).join(', ')}.`, porque: `Mayor impacto en ${ind === 'rell' ? 'rellamada' : 'TMG'} del equipo.` });
+    const nuevo = a.tramos.find((t) => /^00-01/.test(t.tramo));
+    if (nuevo && nuevo.prom > a.obj) out.push({ texto: 'Acompañamiento a nuevo ingreso (00-01 mes): escucha de llamadas, guía rápida de procesos y líder en línea las primeras semanas.', porque: `Tramo 00-01 mes en ${ind === 'rell' ? MDY.util.pct(nuevo.prom) : MDY.util.seg(nuevo.prom)}.` });
+    const exp = a.tramos.filter((t) => /^(06-12|12)/.test(t.tramo) && t.prom > a.obj);
+    if (exp.length) out.push({ texto: `Revisión de proceso con asesores experimentados (${exp.map((t) => t.tramo).join(', ')}): calibración de llamadas y buenas prácticas de los mejores.`, porque: 'La desviación también está en asesores con experiencia.' });
     return out;
   }
 
