@@ -678,7 +678,8 @@
       return {
         sup, agentes: ag, top: ag.filter((a) => a.impacto > 0).slice(0, 5),
         prom: prom(ag.map((a) => a.prom)),
-        semanas: semanas.map((s) => prom(regs.filter((x) => x[1] === sup && sem(x[0]) === s).map((x) => x[4]))),
+        // avance del equipo según su composición ACTUAL (supervisor del último registro de cada asesor)
+        semanas: semanas.map((s) => prom(regs.filter((x) => porAg[x[2]].sup === sup && sem(x[0]) === s).map((x) => x[4]))),
       };
     });
     const tramos = [...new Set([...TRAMOS, ...agentes.map((a) => a.ant)])].filter((t) => agentes.some((a) => a.ant === t)).map((t) => {

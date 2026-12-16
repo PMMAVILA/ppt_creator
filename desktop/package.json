@@ -1,7 +1,7 @@
 {
   "name": "pulso-cx",
   "productName": "Pulso CX",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Pulso CX - Armado de presentación de indicadores",
   "author": "Piero Marcelo Mavila Peña",
   "main": "main.js",

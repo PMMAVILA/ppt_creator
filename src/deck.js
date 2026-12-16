@@ -505,7 +505,7 @@
         lineas(s, { x, y: 3.7, w: 6.0, h: 1.75 }, [{ nombre: titulo(g.sup), valores: g.semanas }], [i === 0 ? C.verde : '2E6DA4'], 9);
         cajaLectura(s, { x, y: 5.52, w: 6.0, h: 1.2 }, (lect && lect.porSup[g.sup]) || []);
       });
-      s.addText(`${notaObj}. Impacto = desvío sobre el objetivo × días con atención (el reporte no trae volúmenes). Avance = última semana vs la anterior (${ind === 'rell' ? 'pp' : 's'}); en verde si mejora.`,
+      s.addText(`${notaObj}. Impacto = desvío sobre el objetivo × días con atención (el reporte no trae volúmenes). Avance = última semana vs la anterior (${ind === 'rell' ? 'pp' : 's'}); en verde si mejora. Supervisor y antigüedad: los del último registro de cada asesor.`,
         { x: 0.5, y: 6.78, w: 12.33, h: 0.3, fontFace: FONT, fontSize: 8, italic: true, color: C.gris, margin: 0, isTextBox: true });
       pie(s, pieTxt);
     }
