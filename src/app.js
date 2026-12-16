@@ -90,6 +90,8 @@
         const r = MDY.interpretarLibro(await leerArchivo(f));
         if (r.tipo === 'desconocido') out.push({ f: f.name, ok: false, t: r.error });
         else if (r.tipo === 'oportunidades' && !oferta) out.push({ f: f.name, ok: false, t: 'Es un reporte de oportunidades: suéltalo en su recuadro (CT, Repetidor o Docsis).' });
+        else if (r.tipo === 'oportunidades' && oferta && r.formato && r.formato !== oferta) out.push({ f: f.name, ok: false, t: `Este archivo tiene formato de ${MDY.OFERTAS[r.formato].fila}: suéltalo en ese recuadro.` });
+        else if (r.tipo === 'oportunidades' && oferta && !r.formato && oferta === 'docsis') out.push({ f: f.name, ok: false, t: 'Este archivo no tiene el formato de Docsis (falta la columna customer_aplica_docsis): suéltalo en el recuadro de CT o Repetidor.' });
         else if (r.tipo !== 'oportunidades' && oferta) out.push({ f: f.name, ok: false, t: 'No es un reporte de oportunidades: suéltalo en el recuadro de operación y rellamadas.' });
         else {
           if (oferta) r.oferta = oferta;

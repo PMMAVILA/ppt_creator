@@ -18,8 +18,10 @@ const path = require('path');
   await page.waitForSelector('#resultadoCarga table');
   console.log((await page.innerText('#resultadoCarga')).trim());
   for (const [of, f] of opp) {
+    await page.evaluate(() => { document.querySelector('#resultadoCarga').innerHTML = ''; });
     await page.setInputFiles(`.drop.opp[data-oferta=${of}] input`, f);
-    await page.waitForFunction((n) => document.querySelector('#resultadoCarga').innerText.includes(n), { ct: 'CT', rep: 'Repetidor', docsis: 'Docsis' }[of]);
+    await page.waitForSelector('#resultadoCarga table');
+    console.log(`[recuadro ${of}]`);
     console.log((await page.innerText('#resultadoCarga')).trim());
   }
   await page.screenshot({ path: out + '/ui1.png', fullPage: true });

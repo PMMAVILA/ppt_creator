@@ -112,6 +112,10 @@
         const bajos = ases.filter((x) => x.pct < med).length;
         add(`PDA para los ${bajos} asesores bajo la mediana (${U.pct(med, 0)}) con meta individual, y duplas con los mejores (${ases.slice(0, 2).map((x) => x.nombre).join(', ')}).`, 'Brecha amplia entre asesores.');
       }
+      if (a.sot) {
+        const pend = a.sot.PENDIENTE || 0, rech = a.sot.RECHAZADO || 0;
+        if (pend + rech > 0) add(`Seguimiento diario de SOT: cerrar las ${pend} pendientes y revisar con el asesor las ${rech} rechazadas para evitar reincidencia.`, `${pend} pendientes y ${rech} rechazadas de ${Object.values(a.sot).reduce((x, y) => x + y, 0)} aprovechadas.`);
+      }
       const top = Object.entries(a.perdidas).sort((x, y) => y[1] - x[1])[0];
       if (top) add(`Guion de oferta de ${MDY.OFERTAS[ind].producto} para llamadas de "${top[0].toLowerCase()}", el motivo con más oportunidades desperdiciadas.`, `${top[1]} oportunidades perdidas en ese motivo.`);
       add('Reforzar el esquema de comisiones (calculadora + tabla) y revisar semanalmente los motivos de no aceptación.', 'Sostiene la motivación al ofrecimiento.');

@@ -141,7 +141,7 @@
     if (hojaBase) {
       const filas = libro.hojas[hojaBase];
       const h = (filas[0] || []).map(norm);
-      if (h.includes('ASESOR') && h.includes('OPORTUNIDAD')) return leerCT(filas);
+      if ((h.includes('ASESOR') || h.includes('ASESOR_ATENCION')) && h.includes('OPORTUNIDAD')) return leerCT(filas);
     }
     const filas = libro.hojas[nombres[0]] || [];
     const header = (filas[0] || []).map((x) => String(x == null ? '' : x).trim());
@@ -204,14 +204,17 @@
   }
   function leerCT(filas) {
     const H = filas[0].map(norm);
-    const col = (n) => H.indexOf(norm(n));
-    const iA = col('asesor'), iD = col('dia_registro'), iC = col('campana_fija'), iO = col('oportunidad'),
-      iS = col('subclase'), iF = col('fecha_hora'), iCargo = col('cargo');
+    // Formatos admitidos: CT (asesor, dia_registro) y Docsis (asesor_atencion, dia_atencion, estado_sot…)
+    const col = (...ns) => { for (const n of ns) { const i = H.indexOf(norm(n)); if (i >= 0) return i; } return -1; };
+    const iA = col('asesor', 'asesor_atencion'), iD = col('dia_registro', 'dia_atencion'), iC = col('campana_fija'), iO = col('oportunidad'),
+      iS = col('subclase'), iF = col('fecha_hora'), iCargo = col('cargo'), iSot = col('estado_sot');
+    // Formato reconocible por sus columnas propias (si no, se acepta en el recuadro elegido)
+    const formato = H.includes(norm('customer_aplica_docsis')) ? 'docsis' : null;
     const agg = {}; // campana -> mes -> agg
     let total = 0;
     for (let i = 1; i < filas.length; i++) {
       const r = filas[i];
-      if (!r || !r[iA]) continue;
+      if (!r || (!r[iA] && !r[iO])) continue;
       const camp = campanaDesdeTexto(r[iC]) || campanaDesdeTexto(r[iCargo]);
       const dia = serialAISO(r[iD]);
       if (!camp || !dia) continue;
@@ -224,7 +227,7 @@
       // detalle por día (permite recortar a una fecha de corte)
       const dd = (a.dias[dia] = a.dias[dia] || { g: 0, c: 0, as: {}, fr: {}, pe: {} });
       dd.g++; dd.c += ok;
-      const as = String(r[iA]).trim();
+      const as = String(r[iA] || 'SIN ASESOR').trim();
       (a.asesores[as] = a.asesores[as] || { g: 0, c: 0 }); a.asesores[as].g++; a.asesores[as].c += ok;
       (dd.as[as] = dd.as[as] || [0, 0]); dd.as[as][0]++; dd.as[as][1] += ok;
       const h = serialHora(r[iF]);
@@ -236,13 +239,18 @@
       if (!ok) {
         const s = String(r[iS] || 'SIN SUBCLASE').trim();
         a.perdidas[s] = (a.perdidas[s] || 0) + 1; dd.pe[s] = (dd.pe[s] || 0) + 1;
+      } else if (iSot >= 0) {
+        // Docsis: estado de la SOT generada por la oportunidad aprovechada
+        const st = String(r[iSot] || 'SIN ESTADO').trim().toUpperCase();
+        a.sot = a.sot || {}; dd.sot = dd.sot || {};
+        a.sot[st] = (a.sot[st] || 0) + 1; dd.sot[st] = (dd.sot[st] || 0) + 1;
       }
     }
     const partes = [];
     for (const c of Object.keys(agg)) for (const m of Object.keys(agg[c])) partes.push(`${CAMPANAS[c].nombre} ${mesLabel(m)}`);
     // el tipo (CT / Repetidor / Docsis) lo indica el recuadro donde se cargó el archivo
     return {
-      tipo: 'oportunidades', oferta: null, agg, total,
+      tipo: 'oportunidades', oferta: null, formato, agg, total,
       resumen: `Oportunidades · ${total.toLocaleString('es-PE')} registros · ${partes.join(', ')}`,
     };
   }
@@ -356,6 +364,7 @@
           for (const [as, [g, cc]] of Object.entries(x.as)) { (n.asesores[as] = n.asesores[as] || { g: 0, c: 0 }); n.asesores[as].g += g; n.asesores[as].c += cc; }
           for (const [f, [g, cc]] of Object.entries(x.fr)) { n.franjas[f].g += g; n.franjas[f].c += cc; }
           for (const [s, v] of Object.entries(x.pe)) n.perdidas[s] = (n.perdidas[s] || 0) + v;
+          if (x.sot) { n.sot = n.sot || {}; for (const [st, v] of Object.entries(x.sot)) n.sot[st] = (n.sot[st] || 0) + v; }
         }
         ct[m] = n;
       }
@@ -628,6 +637,11 @@
     if (prevA) resultado.push(`${a.c / a.g >= prevA.c / prevA.g ? 'Incremento' : 'Reducción'} de ${Math.abs((a.c / a.g - prevA.c / prevA.g) * 100).toFixed(1)} pp vs ${mesNombre(mesAnterior(mes)).toLowerCase()} (${pct(prevA.c / prevA.g)} → ${pct(a.c / a.g)}); ${num(prevA.c / Object.keys(prevA.dias).length, 1)} → ${num(a.c / nd, 1)} ${U_} diarios.`);
     const sem = ctSemanas(a, mes);
     if (sem.length >= 2) { const x = sem[sem.length - 1], y = sem[sem.length - 2]; resultado.push(`${x.etiqueta} (${x.rango}): ${pct(x.pct)} de aprovechamiento, ${pp(x.pct - y.pct)} vs ${y.etiqueta}.`); }
+    if (a.sot) {
+      const tot = Object.values(a.sot).reduce((x, y) => x + y, 0);
+      const partes = Object.entries(a.sot).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${num(v)} ${k.toLowerCase()} (${pct(v / tot, 0)})`);
+      resultado.push(`Estado de SOT de las ${num(tot)} aprovechadas: ${partes.join(', ')}.`);
+    }
     return { origen, resultado };
   }
 
